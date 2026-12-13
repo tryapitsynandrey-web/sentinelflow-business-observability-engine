@@ -74,13 +74,12 @@ class DispatchError(SentinelDomainError):
     Often retryable.
     """
 
-    def __init__(self, message: str, retryable: bool = False, **kwargs: Any) -> None:
-        if "error_code" in kwargs:
-            kwargs.pop("error_code")
-
+    def __init__(
+        self, message: str, retryable: bool = False, error_code: str = "DISPATCH_ERROR", **kwargs: Any
+    ) -> None:
         super().__init__(
             message,
-            error_code="DISPATCH_ERROR",
+            error_code=error_code,
             retryable=retryable,
             **kwargs,
         )

@@ -92,3 +92,25 @@ def test_shipped_configs_are_valid(path: str) -> None:
     root = Path(__file__).resolve().parents[2]
     config = load_config(str(root / path))
     assert [c.metric_id for c in config.checks] == ["orders_last_hour", "payment_error_rate"]
+
+
+def _check_with(evaluator: dict, alert_policy: dict | None = None) -> dict:
+    check = {
+        "metric_id": "t",
+        "ingestor": {"type": "http_api", "url": "http://x"},
+        "evaluators": [evaluator],
+        "handlers": [{"type": "log"}],
+    }
+    if alert_policy is not None:
+        check["alert_policy"] = alert_policy
+    return {"checks": [check]}
+
+
+def test_list_threshold_with_scalar_operator_is_rejected():
+    with pytest.raises(ValidationError, match="single number"):
+        AppConfig(**_check_with({"type": "threshold", "operator": ">", "value": [1, 2]}))
+
+
+def test_dedupe_window_longer_than_a_day_is_rejected():
+    with pytest.raises(ValidationError, match="dedupe_window_seconds"):
+        AppConfig(**_check_with({"type": "threshold", "operator": ">", "value": 1}, {"dedupe_window_seconds": 90000}))

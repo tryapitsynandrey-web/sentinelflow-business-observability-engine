@@ -83,6 +83,8 @@ class ThresholdEvaluatorConfig(StrictBaseModel):
         if self.operator == "between":
             if not isinstance(self.value, list) or len(self.value) != 2:
                 raise ValueError("For 'between' operator, value must be a list of exactly two numbers.")
+        elif isinstance(self.value, list):
+            raise ValueError(f"Operator '{self.operator}' needs a single number, not a list.")
         return self
 
 
@@ -93,7 +95,8 @@ class FreshnessEvaluatorConfig(StrictBaseModel):
 
 
 class AlertPolicyConfig(StrictBaseModel):
-    dedupe_window_seconds: int = Field(default=3600, ge=0)
+    # Capped at a day because the daemon purges dedupe state older than a day.
+    dedupe_window_seconds: int = Field(default=3600, ge=0, le=86400)
 
 
 class SlackHandlerConfig(StrictBaseModel):

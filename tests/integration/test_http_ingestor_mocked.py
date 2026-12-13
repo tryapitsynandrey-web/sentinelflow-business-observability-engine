@@ -65,3 +65,28 @@ async def test_http_ingestor_network_error(ingestor: HttpApiIngestor, base_confi
         with pytest.raises(IngestionError) as exc_info:
             await ingestor.fetch("test_metric", base_config)
         assert exc_info.value.retryable is True
+
+
+@pytest.mark.asyncio
+async def test_http_ingestor_does_not_retry_client_errors(ingestor: HttpApiIngestor) -> None:
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+
+    calls = 0
+
+    async def missing(_: web.Request) -> web.Response:
+        nonlocal calls
+        calls += 1
+        return web.Response(status=404)
+
+    app = web.Application()
+    app.router.add_get("/metrics.json", missing)
+    async with TestServer(app) as server:
+        url = str(server.make_url("/metrics.json?token=abc"))
+        with pytest.raises(IngestionError) as exc_info:
+            await ingestor.fetch("test_metric", {"url": url, "json_path": "value"})
+
+    assert calls == 1
+    assert exc_info.value.retryable is False
+    assert "HTTP 404" in str(exc_info.value)
+    assert "token=abc" not in str(exc_info.value)

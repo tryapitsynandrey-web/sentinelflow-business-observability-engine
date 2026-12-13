@@ -12,7 +12,7 @@ run:
 	python -m src.main
 
 demo-source:
-	python -m http.server 8000 --directory infra/demo
+	python -m http.server 8000 --bind 127.0.0.1 --directory infra/demo
 
 test:
 	python -m pytest tests/ -v

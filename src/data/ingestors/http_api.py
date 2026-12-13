@@ -134,5 +134,12 @@ class HttpApiIngestor(BaseIngestor[dict[str, Any]]):
                         return MetricPayload(
                             metric_id=metric_id, timestamp=datetime.now(UTC), value=value, raw_data=data
                         )
+        except aiohttp.ClientResponseError as exc:
+            # Only rate limits and server errors are worth retrying; the message names the host, not the full URL.
+            raise IngestionError(
+                f"HTTP {exc.status} from {host}",
+                retryable=exc.status == 429 or exc.status >= 500,
+                error_code="HTTP_STATUS",
+            ) from None
         except aiohttp.ClientError as exc:
             raise IngestionError(f"Network error during ingestion: {exc}", retryable=True) from exc
