@@ -5,7 +5,7 @@ from typing import Any
 
 from observability.context import span
 from observability.metrics import Metrics
-from runtime.resilience import ResilienceManager
+from runtime.resilience import CircuitBreakerOpenException, ResilienceManager
 from src.config.parser import AppConfig
 from src.core.history import ExecutionHistory
 from src.core.policies import AlertPolicy
@@ -230,26 +230,12 @@ class Executor:
                     self.metrics.record_success(metric_id, datetime.now(UTC).timestamp())
 
                 except asyncio.CancelledError:
+                    # Timeouts arrive here as cancellation; the caller records them once as "timeout".
                     context_logger.warning("Check cancelled.", extra={"check_id": metric_id})
-                    self.metrics.inc_check(metric_id, "cancelled")
                     raise
 
                 except Exception as e:
                     duration = time.perf_counter() - start_time
-
-                    if "CircuitBreakerOpenException" in str(type(e)) or "Circuit is OPEN" in str(e):
-                        context_logger.error(
-                            "Execution skipped.",
-                            extra={
-                                "check_id": metric_id,
-                                "duration_ms": duration * 1000,
-                                "error_code": "CIRCUIT_OPEN",
-                                "status": "skipped",
-                            },
-                        )
-                        self.metrics.inc_check(metric_id, "skipped")
-                        await self.history.add_result(metric_id, False, duration * 1000)
-                        return
 
                     err_code = getattr(e, "error_code", "EXECUTION_ERROR")
                     context_logger.error(
@@ -268,9 +254,16 @@ class Executor:
                 finally:
                     self.metrics.inflight_dec(metric_id)
 
+        start_outer = time.perf_counter()
         try:
-            start_outer = time.perf_counter()
-            await asyncio.wait_for(check_resilience.execute(run_pipeline), timeout=check_resilience.timeout_seconds)
+            await check_resilience.execute(run_pipeline)
+        except CircuitBreakerOpenException:
+            get_logger(f"{__name__}.{metric_id}").warning(
+                "Check skipped: circuit open.",
+                extra={"check_id": metric_id, "error_code": "CIRCUIT_OPEN", "status": "skipped"},
+            )
+            await self.history.add_result(metric_id, False, 0.0)
+            self.metrics.inc_check(metric_id, "skipped")
         except TimeoutError:
             duration_outer = time.perf_counter() - start_outer
             get_logger(f"{__name__}.{metric_id}").error(

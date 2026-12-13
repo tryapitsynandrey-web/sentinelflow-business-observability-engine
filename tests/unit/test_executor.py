@@ -202,3 +202,40 @@ async def test_maintenance_drops_dedupe_state_older_than_a_day(
 
     assert list(policy._last_seen) == ["fresh:test:high"]
     assert "old:test:high" not in policy._last_dispatched
+
+
+def _status_count(check_id: str, status: str) -> float:
+    from prometheus_client import REGISTRY
+
+    return REGISTRY.get_sample_value("sentinelflow_checks_total", {"check_id": check_id, "status": status}) or 0.0
+
+
+@pytest.mark.asyncio
+async def test_repeated_timeouts_open_the_circuit_and_later_runs_are_skipped(
+    base_components: tuple[Executor, AlertPolicy, Metrics, ResilienceManager],
+) -> None:
+    executor, _, _, _ = base_components
+    ingestor = Registry.get_ingestor("dummy_api")
+    assert isinstance(ingestor, DummyIngestor)
+    check_config: dict[str, Any] = {
+        "metric_id": "breaker_timeout_test",
+        "ingestor": {"type": "dummy_api"},
+        "evaluators": [{"type": "dummy_eval"}],
+        "handlers": [{"type": "dummy_webhook"}],
+        "resilience": {
+            "timeout_seconds": 0.05,
+            "circuit_breaker": {"enabled": True, "failure_threshold": 2, "reset_timeout_seconds": 60},
+        },
+    }
+
+    ingestor.delay = 0.5
+    try:
+        for _ in range(3):
+            await executor._execute_single_check(check_config, "daemon")
+    finally:
+        ingestor.delay = 0.0
+
+    assert _status_count("breaker_timeout_test", "timeout") == 2
+    assert _status_count("breaker_timeout_test", "skipped") == 1
+    assert _status_count("breaker_timeout_test", "cancelled") == 0
+    assert [r["success"] for r in await executor.history.get_recent("breaker_timeout_test")] == [False] * 3

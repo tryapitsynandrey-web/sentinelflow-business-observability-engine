@@ -71,11 +71,15 @@ class CheckResilience:
         self.circuit_breaker = CircuitBreaker(failure_threshold, reset_timeout_seconds)
 
     async def execute(self, coro_factory: Callable[[], Awaitable[T]]) -> T:
+        # The timeout sits inside the breaker so that timeouts count as failures;
+        # waiting for an in-flight slot does not count against it.
+        async def timed() -> T:
+            return await asyncio.wait_for(coro_factory(), self.timeout_seconds)
+
         async with self._semaphore:
             if self.cb_enabled:
-                return await self.circuit_breaker.call(coro_factory)
-            else:
-                return await coro_factory()
+                return await self.circuit_breaker.call(timed)
+            return await timed()
 
 
 class ResilienceManager:

@@ -108,7 +108,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(sentinelflow_checks_total{status=~\"failed|timeout|skipped\"}) or vector(0)) / clamp_min(sum(sentinelflow_checks_total{status=\"started\"}), 1)",
+          "expr": "(sum(sentinelflow_checks_total{status=~\"failed|timeout|skipped\"}) or vector(0)) / clamp_min(sum(sentinelflow_checks_total{status=~\"started|skipped\"}), 1)",
           "legendFormat": "",
           "refId": "A",
           "range": true
