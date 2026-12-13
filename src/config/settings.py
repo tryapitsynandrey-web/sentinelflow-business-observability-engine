@@ -1,7 +1,9 @@
 from functools import lru_cache
 
-from pydantic import AnyHttpUrl, model_validator
+from pydantic import AnyHttpUrl, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from src.utils.exceptions import ConfigError
 
 
 class AppSettings(BaseSettings):
@@ -31,4 +33,9 @@ class AppSettings(BaseSettings):
 
 @lru_cache
 def get_settings() -> AppSettings:
-    return AppSettings()
+    try:
+        return AppSettings()
+    except ValidationError as exc:
+        # pydantic's message echoes the input value, and here the input is the webhook secret.
+        problems = "; ".join(err["msg"] for err in exc.errors(include_input=False))
+        raise ConfigError(f"Invalid environment settings: {problems}") from None

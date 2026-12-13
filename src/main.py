@@ -37,7 +37,11 @@ async def async_main() -> int:
 
     from src.config.settings import get_settings
 
-    settings = get_settings()
+    try:
+        settings = get_settings()
+    except ConfigError as e:
+        logger.error(str(e))
+        return 1
 
     cfg_dict = config.model_dump(by_alias=True)
     checks: list[dict[str, Any]] = cfg_dict.get("checks", []) if isinstance(cfg_dict.get("checks"), list) else []
