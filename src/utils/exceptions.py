@@ -1,4 +1,4 @@
-from typing import Optional, Dict, Any
+from typing import Any
 
 
 class SentinelDomainError(Exception):
@@ -11,9 +11,9 @@ class SentinelDomainError(Exception):
         message: str,
         *,
         error_code: str = "UNKNOWN",
-        context: Optional[Dict[str, Any]] = None,
+        context: dict[str, Any] | None = None,
         retryable: bool = False,
-        original_exception: Optional[Exception] = None,
+        original_exception: Exception | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
@@ -39,7 +39,7 @@ class ConfigError(SentinelDomainError):
             kwargs.pop("retryable")
         if "error_code" in kwargs:
             kwargs.pop("error_code")
-            
+
         super().__init__(
             message,
             error_code="CONFIG_ERROR",
@@ -54,10 +54,12 @@ class IngestionError(SentinelDomainError):
     Often retryable.
     """
 
-    def __init__(self, message: str, retryable: bool = True, error_code: str = "INGESTION_ERROR", **kwargs: Any) -> None:
+    def __init__(
+        self, message: str, retryable: bool = True, error_code: str = "INGESTION_ERROR", **kwargs: Any
+    ) -> None:
         if "error_code" in kwargs:
             error_code = kwargs.pop("error_code")
-            
+
         super().__init__(
             message,
             error_code=error_code,
@@ -75,7 +77,7 @@ class DispatchError(SentinelDomainError):
     def __init__(self, message: str, retryable: bool = False, **kwargs: Any) -> None:
         if "error_code" in kwargs:
             kwargs.pop("error_code")
-            
+
         super().__init__(
             message,
             error_code="DISPATCH_ERROR",

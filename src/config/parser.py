@@ -1,13 +1,13 @@
-import yaml
-from typing import Any, Dict, List, Literal, Union, Annotated
+from typing import Annotated, Literal
 
+import yaml
 from pydantic import (
+    AnyHttpUrl,
     BaseModel,
+    ConfigDict,
     Field,
     ValidationError,
-    AnyHttpUrl,
     model_validator,
-    ConfigDict,
 )
 
 from src.utils.exceptions import ConfigError
@@ -20,18 +20,21 @@ logger = get_logger(__name__)
 # Base Config Behavior
 # ============================================================
 
+
 class StrictBaseModel(BaseModel):
     """
     Base model with strict validation behavior:
     - Forbids unknown fields
     - Ensures schema discipline
     """
+
     model_config = ConfigDict(extra="forbid")
 
 
 # ============================================================
 # Sub-Models
 # ============================================================
+
 
 class ObservabilityConfig(StrictBaseModel):
     metrics_enabled: bool = True
@@ -41,15 +44,18 @@ class ObservabilityConfig(StrictBaseModel):
     metrics_port: int = Field(default=9108, gt=0, lt=65536)
     admin_port: int = Field(default=9109, gt=0, lt=65536)
 
+
 class CircuitBreakerConfig(StrictBaseModel):
     enabled: bool = True
     failure_threshold: int = Field(default=5, gt=0)
     reset_timeout_seconds: int = Field(default=30, gt=0)
 
+
 class CheckResilienceConfig(StrictBaseModel):
     timeout_seconds: float = Field(default=15.0, gt=0)
     max_inflight: int = Field(default=10, gt=0)
     circuit_breaker: CircuitBreakerConfig = Field(default_factory=CircuitBreakerConfig)
+
 
 class GlobalConfig(StrictBaseModel):
     concurrency_limit: int = Field(default=10, ge=1, le=100)
@@ -69,16 +75,14 @@ class HttpIngestorConfig(StrictBaseModel):
 class ThresholdEvaluatorConfig(StrictBaseModel):
     type: Literal["threshold"]
     operator: Literal["<", "<=", ">", ">=", "between"]
-    value: Union[float, int, List[float]]
+    value: float | int | list[float]
     severity: Literal["low", "medium", "high", "critical"] = "high"
 
     @model_validator(mode="after")
     def validate_between_operator(self) -> "ThresholdEvaluatorConfig":
         if self.operator == "between":
             if not isinstance(self.value, list) or len(self.value) != 2:
-                raise ValueError(
-                    "For 'between' operator, value must be a list of exactly two numbers."
-                )
+                raise ValueError("For 'between' operator, value must be a list of exactly two numbers.")
         return self
 
 
@@ -108,7 +112,7 @@ class SlackHandlerConfig(StrictBaseModel):
 # ============================================================
 
 EvaluatorConfig = Annotated[
-    Union[ThresholdEvaluatorConfig, FreshnessEvaluatorConfig],
+    ThresholdEvaluatorConfig | FreshnessEvaluatorConfig,
     Field(discriminator="type"),
 ]
 
@@ -117,12 +121,13 @@ IngestorConfig = Annotated[
     Field(discriminator="type"),
 ]
 
+
 class LogHandlerConfig(StrictBaseModel):
     type: Literal["log"]
 
 
 HandlerConfig = Annotated[
-    Union[SlackHandlerConfig, LogHandlerConfig],
+    SlackHandlerConfig | LogHandlerConfig,
     Field(discriminator="type"),
 ]
 
@@ -131,17 +136,18 @@ HandlerConfig = Annotated[
 # Unified Models
 # ============================================================
 
+
 class MetricCheckConfig(StrictBaseModel):
     metric_id: str
 
     ingestor: IngestorConfig
 
-    evaluators: List[EvaluatorConfig] = Field(min_length=1)
+    evaluators: list[EvaluatorConfig] = Field(min_length=1)
 
     alert_policy: AlertPolicyConfig = Field(default_factory=AlertPolicyConfig)
 
-    handlers: List[HandlerConfig] = Field(min_length=1)
-    
+    handlers: list[HandlerConfig] = Field(min_length=1)
+
     resilience: CheckResilienceConfig = Field(default_factory=CheckResilienceConfig)
 
 
@@ -150,34 +156,36 @@ class AppConfig(StrictBaseModel):
         default_factory=GlobalConfig,
         alias="global",
     )
-    checks: List[MetricCheckConfig] = Field(min_length=1)
+    checks: list[MetricCheckConfig] = Field(min_length=1)
 
     @model_validator(mode="after")
     def validate_registry_types(self) -> "AppConfig":
         from src.engine.registry import Registry
+
         for check in self.checks:
             try:
                 Registry.get_ingestor(check.ingestor.type)
             except ConfigError as exc:
-                raise ValueError(str(exc))
-                
+                raise ValueError(str(exc)) from exc
+
             for eval_cfg in check.evaluators:
                 try:
                     Registry.get_evaluator(eval_cfg.type)
                 except ConfigError as exc:
-                    raise ValueError(str(exc))
-                    
+                    raise ValueError(str(exc)) from exc
+
             for handler_cfg in check.handlers:
                 try:
                     Registry.get_handler(handler_cfg.type)
                 except ConfigError as exc:
-                    raise ValueError(str(exc))
+                    raise ValueError(str(exc)) from exc
         return self
 
 
 # ============================================================
 # Loader
 # ============================================================
+
 
 def load_config(file_path: str) -> AppConfig:
     """
@@ -191,7 +199,7 @@ def load_config(file_path: str) -> AppConfig:
         ConfigError — if file missing, invalid YAML, or schema invalid.
     """
     try:
-        with open(file_path, "r", encoding="utf-8") as f:
+        with open(file_path, encoding="utf-8") as f:
             raw_data = yaml.safe_load(f)
 
         if not raw_data:
@@ -199,21 +207,15 @@ def load_config(file_path: str) -> AppConfig:
 
         validated_config = AppConfig(**raw_data)
 
-        logger.info(
-            f"Loaded and validated {len(validated_config.checks)} checks from {file_path}"
-        )
+        logger.info(f"Loaded and validated {len(validated_config.checks)} checks from {file_path}")
 
         return validated_config
 
     except FileNotFoundError:
-        raise ConfigError(f"Configuration file not found at '{file_path}'")
+        raise ConfigError(f"Configuration file not found at '{file_path}'") from None
 
     except yaml.YAMLError as e:
-        raise ConfigError(
-            f"Failed to parse YAML syntax in '{file_path}': {e}"
-        )
+        raise ConfigError(f"Failed to parse YAML syntax in '{file_path}': {e}") from e
 
     except ValidationError as e:
-        raise ConfigError(
-            f"Configuration schema validation failed:\n{e.json(indent=2)}"
-        )
+        raise ConfigError(f"Configuration schema validation failed:\n{e.json(indent=2)}") from e

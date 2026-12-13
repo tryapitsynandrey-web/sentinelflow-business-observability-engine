@@ -1,10 +1,10 @@
 from abc import ABC, abstractmethod
-from typing import Generic, TypeVar, Dict, Any, Awaitable
+from collections.abc import Awaitable
+from typing import Any, Generic, TypeVar
 
 from src.models.entities import MetricPayload
 
-
-ConfigType = TypeVar("ConfigType", bound=Dict[str, Any])
+ConfigType = TypeVar("ConfigType", bound=dict[str, Any])
 
 
 class BaseIngestor(ABC, Generic[ConfigType]):
@@ -21,11 +21,13 @@ class BaseIngestor(ABC, Generic[ConfigType]):
     def startup(self) -> Awaitable[None]:
         async def _noop() -> None:
             return None
+
         return _noop()
 
     def shutdown(self) -> Awaitable[None]:
         async def _noop() -> None:
             return None
+
         return _noop()
 
     @abstractmethod

@@ -1,15 +1,16 @@
 """Tests for Executor using raw dict configs to bypass AppConfig validation."""
-import pytest
-import asyncio
-from typing import Any, Dict
-from unittest.mock import AsyncMock, MagicMock
 
-from src.engine.executor import Executor
-from src.core.policies import AlertPolicy
+import asyncio
+from typing import Any
+
+import pytest
+
 from observability.metrics import Metrics
 from runtime.resilience import ResilienceManager
+from src.core.policies import AlertPolicy
+from src.engine.executor import Executor
 from src.engine.registry import Registry
-from tests.fixtures.dummy import DummyIngestor, DummyEvaluator, DummyHandler
+from tests.fixtures.dummy import DummyEvaluator, DummyHandler, DummyIngestor
 
 
 @pytest.fixture
@@ -42,7 +43,7 @@ async def test_executor_successful_check(
 
     # Use raw dict to bypass AppConfig's strict schema validation.
     # Executor._execute_single_check works with Dict[str, Any] directly.
-    check_config: Dict[str, Any] = {
+    check_config: dict[str, Any] = {
         "metric_id": "success_test",
         "ingestor": {"type": "dummy_api"},
         "evaluators": [{"type": "dummy_eval"}],
@@ -69,7 +70,7 @@ async def test_executor_ingestion_failure(
     assert isinstance(ingestor, DummyIngestor)
     ingestor.should_fail = True
 
-    check_config: Dict[str, Any] = {
+    check_config: dict[str, Any] = {
         "metric_id": "fail_ingest_test",
         "ingestor": {"type": "dummy_api"},
         "evaluators": [{"type": "dummy_eval"}],
@@ -77,7 +78,7 @@ async def test_executor_ingestion_failure(
     }
 
     # Should raise because ingestion fails and is not caught by gather
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError, match="Simulated ingestion error"):
         await executor._execute_single_check(check_config, "run_once")
 
     # Reset state
@@ -95,7 +96,7 @@ async def test_executor_timeout_behavior(
     assert isinstance(ingestor, DummyIngestor)
     ingestor.delay = 5.0
 
-    check_config: Dict[str, Any] = {
+    check_config: dict[str, Any] = {
         "metric_id": "timeout_test",
         "ingestor": {"type": "dummy_api"},
         "evaluators": [{"type": "dummy_eval"}],
@@ -118,10 +119,10 @@ async def test_executor_timeout_behavior(
 class _BatchConfig:
     """Stands in for AppConfig: execute_batch only reads model_dump()."""
 
-    def __init__(self, checks: list[Dict[str, Any]]) -> None:
+    def __init__(self, checks: list[dict[str, Any]]) -> None:
         self._data = {"global": {"scheduler_mode": "run_once"}, "checks": checks}
 
-    def model_dump(self, by_alias: bool = False) -> Dict[str, Any]:
+    def model_dump(self, by_alias: bool = False) -> dict[str, Any]:
         return self._data
 
 
@@ -136,7 +137,7 @@ async def test_batch_respects_concurrency_limit() -> None:
     ingestor = Registry.get_ingestor("dummy_api")
     assert isinstance(ingestor, DummyIngestor)
     ingestor.delay = 0.1
-    checks: list[Dict[str, Any]] = [
+    checks: list[dict[str, Any]] = [
         {
             "metric_id": f"concurrency_{i}",
             "ingestor": {"type": "dummy_api"},
@@ -168,7 +169,7 @@ async def test_repeated_breach_is_dispatched_once_inside_dedupe_window(
     assert isinstance(evaluator, DummyEvaluator) and isinstance(handler, DummyHandler)
     evaluator.should_breach = True
     handler.dispatched_alerts.clear()
-    check_config: Dict[str, Any] = {
+    check_config: dict[str, Any] = {
         "metric_id": "dedupe_test",
         "ingestor": {"type": "dummy_api"},
         "evaluators": [{"type": "dummy_eval"}],

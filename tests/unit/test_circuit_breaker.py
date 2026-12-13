@@ -1,6 +1,9 @@
-import pytest
 import asyncio
-from runtime.resilience import CircuitBreaker, CircuitState, CircuitBreakerOpenException
+
+import pytest
+
+from runtime.resilience import CircuitBreaker, CircuitBreakerOpenException, CircuitState
+
 
 @pytest.mark.asyncio
 async def test_circuit_breaker_flow() -> None:
@@ -35,12 +38,13 @@ async def test_circuit_breaker_flow() -> None:
 
     # 5. Wait for reset timeout -> Half-Open -> Success -> Closed
     await asyncio.sleep(0.15)
-    
+
     # First call after sleep transitions to half-open implicitly and succeeds
     res = await cb.call(success_op)
     assert res == "ok"
     assert cb.state == CircuitState.CLOSED
     assert cb.failures == 0
+
 
 @pytest.mark.asyncio
 async def test_circuit_breaker_half_open_failure() -> None:
@@ -51,7 +55,7 @@ async def test_circuit_breaker_half_open_failure() -> None:
 
     with pytest.raises(ValueError):
         await cb.call(fail_op)
-        
+
     assert cb.state == CircuitState.OPEN
 
     # Wait for reset timeout

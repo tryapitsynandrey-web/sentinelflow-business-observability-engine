@@ -1,4 +1,5 @@
 """Runs the shipped demo config against a local HTTP server: real ingestor, evaluator, policy and log handler."""
+
 import logging
 from pathlib import Path
 
@@ -27,8 +28,8 @@ async def test_demo_config_alerts_once_on_the_breaching_metric(
     app = web.Application()
     app.router.add_get("/metrics.json", metrics_json)
     async with TestServer(app) as server:
-        config_text = (ROOT / "config.yaml").read_text().replace(
-            "http://localhost:8000", str(server.make_url("")).rstrip("/")
+        config_text = (
+            (ROOT / "config.yaml").read_text().replace("http://localhost:8000", str(server.make_url("")).rstrip("/"))
         )
         config_path = tmp_path / "config.yaml"
         config_path.write_text(config_text)

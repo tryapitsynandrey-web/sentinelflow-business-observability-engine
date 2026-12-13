@@ -1,13 +1,15 @@
 """Full pipeline integration test using in-memory dummy components."""
-import pytest
-from typing import Any, Dict
 
-from src.engine.registry import Registry
-from tests.fixtures.dummy import DummyIngestor, DummyEvaluator, DummyHandler
-from src.engine.executor import Executor
-from src.core.policies import AlertPolicy
+from typing import Any
+
+import pytest
+
 from observability.metrics import Metrics
 from runtime.resilience import ResilienceManager
+from src.core.policies import AlertPolicy
+from src.engine.executor import Executor
+from src.engine.registry import Registry
+from tests.fixtures.dummy import DummyEvaluator, DummyHandler, DummyIngestor
 
 
 @pytest.fixture(autouse=True)
@@ -31,7 +33,7 @@ async def test_full_pipeline_in_memory() -> None:
     )
 
     # Use raw dict config to bypass AppConfig's strict schema validation
-    check_config: Dict[str, Any] = {
+    check_config: dict[str, Any] = {
         "metric_id": "integration_test_flow",
         "ingestor": {"type": "mem_api"},
         "evaluators": [{"type": "mem_eval"}],

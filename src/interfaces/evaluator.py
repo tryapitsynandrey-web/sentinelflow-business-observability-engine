@@ -1,8 +1,7 @@
 from abc import ABC, abstractmethod
-from typing import Generic, TypeVar, Optional
+from typing import Generic, TypeVar
 
-from src.models.entities import MetricPayload, AlertEvent
-
+from src.models.entities import AlertEvent, MetricPayload
 
 ConfigType = TypeVar("ConfigType")
 
@@ -23,7 +22,7 @@ class BaseEvaluator(ABC, Generic[ConfigType]):
         self,
         payload: MetricPayload,
         config: ConfigType,
-    ) -> Optional[AlertEvent]:
+    ) -> AlertEvent | None:
         """
         Returns:
             AlertEvent if anomaly detected, else None.

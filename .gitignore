@@ -18,8 +18,9 @@ venv/
 .coverage
 htmlcov/
 
-# Type checking
+# Type checking and linting
 .mypy_cache/
+.ruff_cache/
 
 # IDE
 .vscode/

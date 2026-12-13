@@ -1,5 +1,3 @@
-from typing import Dict
-
 class Readiness:
     def __init__(self) -> None:
         self._is_ready: bool = False
@@ -13,8 +11,5 @@ class Readiness:
         self._is_ready = False
         self._reason = reason
 
-    def snapshot(self) -> Dict[str, object]:
-        return {
-            "ready": self._is_ready,
-            "reason": self._reason if not self._is_ready else None
-        }
+    def snapshot(self) -> dict[str, object]:
+        return {"ready": self._is_ready, "reason": self._reason if not self._is_ready else None}

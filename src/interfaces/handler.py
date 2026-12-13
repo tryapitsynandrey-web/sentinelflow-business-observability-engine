@@ -1,10 +1,10 @@
 from abc import ABC, abstractmethod
-from typing import Generic, TypeVar, Dict, Any, Awaitable
+from collections.abc import Awaitable
+from typing import Any, Generic, TypeVar
 
 from src.models.entities import AlertEvent
 
-
-ConfigType = TypeVar("ConfigType", bound=Dict[str, Any])
+ConfigType = TypeVar("ConfigType", bound=dict[str, Any])
 
 
 class BaseHandler(ABC, Generic[ConfigType]):

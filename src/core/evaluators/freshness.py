@@ -1,24 +1,25 @@
-from datetime import datetime, timezone
-from typing import Dict, Optional, Any
+from datetime import UTC, datetime
+from typing import Any
+
 from src.interfaces.evaluator import BaseEvaluator
-from src.models.entities import MetricPayload, AlertEvent
+from src.models.entities import AlertEvent, MetricPayload
 
 
-class FreshnessEvaluator(BaseEvaluator[Dict[str, Any]]):
+class FreshnessEvaluator(BaseEvaluator[dict[str, Any]]):
     """
     Evaluates whether a metric's timestamp is too old.
     MetricPayload guarantees the timestamp is timezone-aware.
     """
 
-    def evaluate(self, payload: MetricPayload, config: Dict[str, Any]) -> Optional[AlertEvent]:
+    def evaluate(self, payload: MetricPayload, config: dict[str, Any]) -> AlertEvent | None:
         max_age_seconds = config.get("max_age_seconds")
         severity = config.get("severity", "high")
 
         if not max_age_seconds:
             return None
-            
-        now = datetime.now(timezone.utc)
-        
+
+        now = datetime.now(UTC)
+
         age_seconds = (now - payload.timestamp).total_seconds()
 
         if age_seconds > max_age_seconds:
@@ -31,8 +32,8 @@ class FreshnessEvaluator(BaseEvaluator[Dict[str, Any]]):
                 context={
                     "age_seconds": age_seconds,
                     "max_age_seconds": max_age_seconds,
-                    "payload_timestamp": payload.timestamp.isoformat()
-                }
+                    "payload_timestamp": payload.timestamp.isoformat(),
+                },
             )
 
         return None

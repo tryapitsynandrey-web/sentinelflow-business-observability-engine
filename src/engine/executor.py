@@ -1,18 +1,17 @@
 import asyncio
 import time
-from typing import Any, Dict, List, Optional
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Any
 
-from src.engine.registry import Registry
-from src.models.entities import MetricPayload, AlertEvent
-from src.core.policies import AlertPolicy
-from src.utils.logger import get_logger
-from src.config.parser import AppConfig
-from src.utils.exceptions import IngestionError
-from src.core.history import ExecutionHistory
-from observability.metrics import Metrics
 from observability.context import span
+from observability.metrics import Metrics
 from runtime.resilience import ResilienceManager
+from src.config.parser import AppConfig
+from src.core.history import ExecutionHistory
+from src.core.policies import AlertPolicy
+from src.engine.registry import Registry
+from src.models.entities import AlertEvent, MetricPayload
+from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
@@ -24,11 +23,7 @@ class Executor:
     """
 
     def __init__(
-        self,
-        concurrency_limit: int,
-        policy: AlertPolicy,
-        metrics: Metrics,
-        resilience: ResilienceManager
+        self, concurrency_limit: int, policy: AlertPolicy, metrics: Metrics, resilience: ResilienceManager
     ) -> None:
         self._semaphore = asyncio.Semaphore(concurrency_limit)
         self._policy = policy
@@ -41,11 +36,11 @@ class Executor:
         checks: Any = cfg_dict.get("checks", [])
         if not isinstance(checks, list):
             checks = []
-            
+
         for chk in checks:
             if not isinstance(chk, dict):
                 continue
-            
+
             ing_cfg = chk.get("ingestor")
             if isinstance(ing_cfg, dict):
                 i_type = ing_cfg.get("type")
@@ -75,11 +70,11 @@ class Executor:
         checks: Any = cfg_dict.get("checks", [])
         if not isinstance(checks, list):
             checks = []
-            
+
         for chk in checks:
             if not isinstance(chk, dict):
                 continue
-            
+
             ing_cfg = chk.get("ingestor")
             if isinstance(ing_cfg, dict):
                 i_type = ing_cfg.get("type")
@@ -104,55 +99,47 @@ class Executor:
                             except Exception as e:
                                 logger.error(f"Failed to shutdown handler {h_type}", extra={"error": str(e)})
 
-    async def _execute_single_check(
-        self,
-        check_config: Dict[str, Any],
-        scheduler_mode: str
-    ) -> None:
+    async def _execute_single_check(self, check_config: dict[str, Any], scheduler_mode: str) -> None:
         metric_id = check_config.get("metric_id")
         if not isinstance(metric_id, str) or not metric_id:
             metric_id = "unknown"
-            
+
         resilience_cfg = check_config.get("resilience", {})
         if not isinstance(resilience_cfg, dict):
             resilience_cfg = {}
-            
+
         check_resilience = await self.resilience.for_check(metric_id, resilience_cfg)
-        
+
         async def run_pipeline() -> None:
             self.metrics.inc_check(metric_id, "started")
             self.metrics.inflight_inc(metric_id)
             context_logger = get_logger(f"{__name__}.{metric_id}")
             start_time = time.perf_counter()
-            
-            async with span(
-                "check.execute",
-                check_id=metric_id,
-                scheduler_mode=scheduler_mode
-            ):
+
+            async with span("check.execute", check_id=metric_id, scheduler_mode=scheduler_mode):
                 try:
                     # INGESTION
                     ingestor_cfg = check_config.get("ingestor")
                     if not isinstance(ingestor_cfg, dict):
                         raise ValueError("Missing or invalid 'ingestor' config")
-                        
+
                     ingestor_type = ingestor_cfg.get("type")
                     if not isinstance(ingestor_type, str):
                         raise ValueError("Ingestor 'type' must be a string")
-                        
+
                     ingestor = Registry.get_ingestor(ingestor_type)
-                    
+
                     ingest_start = time.perf_counter()
                     async with span("check.ingest", check_id=metric_id):
                         payload: MetricPayload = await ingestor.fetch(metric_id, ingestor_cfg)
                     self.metrics.observe_ingest(metric_id, time.perf_counter() - ingest_start)
-                    
+
                     # EVALUATION
-                    valid_events: List[AlertEvent] = []
+                    valid_events: list[AlertEvent] = []
                     evaluators_cfg = check_config.get("evaluators")
                     if not isinstance(evaluators_cfg, list):
                         evaluators_cfg = []
-        
+
                     async with span("check.evaluate", check_id=metric_id):
                         for eval_cfg in evaluators_cfg:
                             if not isinstance(eval_cfg, dict):
@@ -160,26 +147,28 @@ class Executor:
                             eval_type = eval_cfg.get("type")
                             if not isinstance(eval_type, str):
                                 continue
-                                
+
                             evaluator = Registry.get_evaluator(eval_type)
                             event = evaluator.evaluate(payload, eval_cfg)
                             if event:
                                 valid_events.append(event)
-        
+
                     if not valid_events:
                         duration = time.perf_counter() - start_time
-                        context_logger.info("Check passed.", extra={"check_id": metric_id, "duration_ms": duration * 1000})
+                        context_logger.info(
+                            "Check passed.", extra={"check_id": metric_id, "duration_ms": duration * 1000}
+                        )
                         await self.history.add_result(metric_id, True, duration * 1000)
                         self.metrics.observe_check_duration(metric_id, duration)
                         self.metrics.inc_check(metric_id, "passed")
-                        self.metrics.record_success(metric_id, datetime.now(timezone.utc).timestamp())
+                        self.metrics.record_success(metric_id, datetime.now(UTC).timestamp())
                         return
-        
+
                     # POLICY + DISPATCH
                     policy_cfg = check_config.get("alert_policy", {})
                     if not isinstance(policy_cfg, dict):
                         policy_cfg = {}
-                        
+
                     dedupe = int(policy_cfg.get("dedupe_window_seconds", 3600))
 
                     handlers_cfg = check_config.get("handlers", [])
@@ -190,9 +179,11 @@ class Executor:
                         alert_event = self._policy.admit(raw_event, dedupe)
                         if alert_event is None:
                             context_logger.info("Alert suppressed by policy.", extra={"check_id": metric_id})
-                            self.metrics.inc_alert(metric_id, raw_event.evaluator_type, raw_event.severity, "suppressed")
+                            self.metrics.inc_alert(
+                                metric_id, raw_event.evaluator_type, raw_event.severity, "suppressed"
+                            )
                             continue
-        
+
                         dispatch_tasks = []
                         for handler_cfg in handlers_cfg:
                             if not isinstance(handler_cfg, dict):
@@ -200,56 +191,71 @@ class Executor:
                             handler_type = handler_cfg.get("type")
                             if not isinstance(handler_type, str):
                                 continue
-                            
-                            async def run_dispatch(h: Any, evt: AlertEvent, cfg: Dict[str, Any], h_type: str) -> None:
+
+                            async def run_dispatch(h: Any, evt: AlertEvent, cfg: dict[str, Any], h_type: str) -> None:
                                 d_start = time.perf_counter()
                                 async with span("check.dispatch", check_id=metric_id, handler=h_type):
                                     await h.dispatch(evt, cfg)
                                 self.metrics.observe_dispatch(metric_id, h_type, time.perf_counter() - d_start)
                                 self.metrics.inc_alert(metric_id, evt.evaluator_type, evt.severity, "dispatched")
-                                
+
                             handler = Registry.get_handler(handler_type)
-                            dispatch_tasks.append(
-                                run_dispatch(handler, alert_event, handler_cfg, handler_type)
-                            )
-        
+                            dispatch_tasks.append(run_dispatch(handler, alert_event, handler_cfg, handler_type))
+
                         results = await asyncio.gather(*dispatch_tasks, return_exceptions=True)
                         for res in results:
                             if isinstance(res, Exception):
                                 err_code = getattr(res, "error_code", "UNKNOWN_ERROR")
                                 context_logger.error(
                                     "Handler dispatch failed.",
-                                    extra={"check_id": metric_id, "error": str(res), "error_code": err_code, "duration_ms": (time.perf_counter() - start_time) * 1000},
+                                    extra={
+                                        "check_id": metric_id,
+                                        "error": str(res),
+                                        "error_code": err_code,
+                                        "duration_ms": (time.perf_counter() - start_time) * 1000,
+                                    },
                                 )
-        
+
                     duration = time.perf_counter() - start_time
-                    context_logger.info("Check completed with alerts.", extra={"check_id": metric_id, "duration_ms": duration * 1000})
+                    context_logger.info(
+                        "Check completed with alerts.", extra={"check_id": metric_id, "duration_ms": duration * 1000}
+                    )
                     await self.history.add_result(metric_id, True, duration * 1000)
                     self.metrics.observe_check_duration(metric_id, duration)
                     self.metrics.inc_check(metric_id, "alerted")
-                    self.metrics.record_success(metric_id, datetime.now(timezone.utc).timestamp())
-        
+                    self.metrics.record_success(metric_id, datetime.now(UTC).timestamp())
+
                 except asyncio.CancelledError:
                     context_logger.warning("Check cancelled.", extra={"check_id": metric_id})
                     self.metrics.inc_check(metric_id, "cancelled")
                     raise
-        
+
                 except Exception as e:
                     duration = time.perf_counter() - start_time
-                    
+
                     if "CircuitBreakerOpenException" in str(type(e)) or "Circuit is OPEN" in str(e):
                         context_logger.error(
                             "Execution skipped.",
-                            extra={"check_id": metric_id, "duration_ms": duration * 1000, "error_code": "CIRCUIT_OPEN", "status": "skipped"}
+                            extra={
+                                "check_id": metric_id,
+                                "duration_ms": duration * 1000,
+                                "error_code": "CIRCUIT_OPEN",
+                                "status": "skipped",
+                            },
                         )
                         self.metrics.inc_check(metric_id, "skipped")
                         await self.history.add_result(metric_id, False, duration * 1000)
                         return
-                    
+
                     err_code = getattr(e, "error_code", "EXECUTION_ERROR")
                     context_logger.error(
                         "Execution failed.",
-                        extra={"check_id": metric_id, "duration_ms": duration * 1000, "error_code": err_code, "error": str(e)},
+                        extra={
+                            "check_id": metric_id,
+                            "duration_ms": duration * 1000,
+                            "error_code": err_code,
+                            "error": str(e),
+                        },
                     )
                     await self.history.add_result(metric_id, False, duration * 1000)
                     self.metrics.observe_check_duration(metric_id, duration)
@@ -260,15 +266,12 @@ class Executor:
 
         try:
             start_outer = time.perf_counter()
-            await asyncio.wait_for(
-                check_resilience.execute(run_pipeline),
-                timeout=check_resilience.timeout_seconds
-            )
-        except asyncio.TimeoutError as exc:
+            await asyncio.wait_for(check_resilience.execute(run_pipeline), timeout=check_resilience.timeout_seconds)
+        except TimeoutError:
             duration_outer = time.perf_counter() - start_outer
             get_logger(f"{__name__}.{metric_id}").error(
                 "Check timed out.",
-                extra={"check_id": metric_id, "duration_ms": duration_outer * 1000, "error_code": "TIMEOUT"}
+                extra={"check_id": metric_id, "duration_ms": duration_outer * 1000, "error_code": "TIMEOUT"},
             )
             await self.history.add_result(metric_id, False, duration_outer * 1000)
             self.metrics.inc_check(metric_id, "timeout")
@@ -280,14 +283,14 @@ class Executor:
         checks: Any = cfg_dict.get("checks", [])
         if not isinstance(checks, list):
             checks = []
-            
+
         global_cfg: Any = cfg_dict.get("global", {})
         if not isinstance(global_cfg, dict):
             global_cfg = {}
-        
+
         scheduler_mode = str(global_cfg.get("scheduler_mode", "run_once"))
 
-        async def _bounded_execute(check_cfg: Dict[str, Any]) -> None:
+        async def _bounded_execute(check_cfg: dict[str, Any]) -> None:
             async with self._semaphore:
                 await self._execute_single_check(check_cfg, scheduler_mode)
 

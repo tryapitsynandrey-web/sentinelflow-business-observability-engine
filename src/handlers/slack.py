@@ -1,20 +1,22 @@
-import aiohttp
-from typing import Any, Dict, Optional, Awaitable
+from collections.abc import Awaitable
+from typing import Any
 
-from src.interfaces.handler import BaseHandler
-from src.models.entities import AlertEvent
-from src.utils.retry import async_retry_network
-from src.utils.exceptions import DispatchError
-from src.config.settings import get_settings
-from src.utils.logger import get_logger
-from resilience.circuit_breaker import CircuitBreaker
+import aiohttp
+
 from observability.context import span
 from observability.metrics import Metrics
+from resilience.circuit_breaker import CircuitBreaker
+from src.config.settings import get_settings
+from src.interfaces.handler import BaseHandler
+from src.models.entities import AlertEvent
+from src.utils.exceptions import DispatchError
+from src.utils.logger import get_logger
+from src.utils.retry import async_retry_network
 
 logger = get_logger(__name__)
 
 
-class SlackHandler(BaseHandler[Dict[str, Any]]):
+class SlackHandler(BaseHandler[dict[str, Any]]):
     """
     Production-grade Slack webhook dispatcher.
     """
@@ -41,7 +43,7 @@ class SlackHandler(BaseHandler[Dict[str, Any]]):
 
         return _close()
 
-    def _build_slack_payload(self, event: AlertEvent) -> Dict[str, Any]:
+    def _build_slack_payload(self, event: AlertEvent) -> dict[str, Any]:
         return {
             "text": f"*{event.severity.upper()} Alert:* {event.metric_id}",
             "blocks": [
@@ -65,10 +67,7 @@ class SlackHandler(BaseHandler[Dict[str, Any]]):
                     "elements": [
                         {
                             "type": "mrkdwn",
-                            "text": (
-                                f"Evaluator: `{event.evaluator_type}` | "
-                                f"Time: {event.timestamp.isoformat()}"
-                            ),
+                            "text": (f"Evaluator: `{event.evaluator_type}` | Time: {event.timestamp.isoformat()}"),
                         }
                     ],
                 },
@@ -79,7 +78,7 @@ class SlackHandler(BaseHandler[Dict[str, Any]]):
     async def dispatch(
         self,
         event: AlertEvent,
-        config: Dict[str, Any],
+        config: dict[str, Any],
     ) -> None:
         """
         Sends a formatted message to Slack. Retries on network errors.
@@ -91,7 +90,9 @@ class SlackHandler(BaseHandler[Dict[str, Any]]):
 
         webhook_env_key = config.get("webhook_url_env_key")
         if not webhook_env_key:
-            raise DispatchError("Missing webhook_url_env_key in Slack handler config", retryable=False, error_code="MISSING_WEBHOOK")
+            raise DispatchError(
+                "Missing webhook_url_env_key in Slack handler config", retryable=False, error_code="MISSING_WEBHOOK"
+            )
 
         settings = get_settings()
         webhook_url = getattr(settings, webhook_env_key.lower(), None)
@@ -100,9 +101,9 @@ class SlackHandler(BaseHandler[Dict[str, Any]]):
             raise DispatchError(
                 f"Slack webhook not configured for env key '{webhook_env_key}'",
                 retryable=False,
-                error_code="MISSING_WEBHOOK"
+                error_code="MISSING_WEBHOOK",
             )
-            
+
         webhook_url_str = str(webhook_url)
 
         payload = self._build_slack_payload(event)
@@ -110,13 +111,14 @@ class SlackHandler(BaseHandler[Dict[str, Any]]):
 
         try:
             import time
+
             metrics = Metrics()
             d_start = time.perf_counter()
             async with span(
                 "slack.dispatch",
                 check_id=event.metric_id,
                 severity=event.severity,
-                host=webhook_url_str.split("/")[2] if "//" in webhook_url_str else webhook_url_str
+                host=webhook_url_str.split("/")[2] if "//" in webhook_url_str else webhook_url_str,
             ):
                 async with session.post(
                     webhook_url_str,
@@ -124,7 +126,7 @@ class SlackHandler(BaseHandler[Dict[str, Any]]):
                     headers={"Content-Type": "application/json"},
                 ) as response:
                     response.raise_for_status()
-                    
+
             metrics.observe_dispatch(event.metric_id, "slack_webhook", time.perf_counter() - d_start)
 
             await self._breaker.record_success()
@@ -135,6 +137,4 @@ class SlackHandler(BaseHandler[Dict[str, Any]]):
 
         except aiohttp.ClientError as exc:
             await self._breaker.record_failure()
-            raise DispatchError(
-                f"Network error during Slack dispatch: {exc}", retryable=True
-            ) from exc
+            raise DispatchError(f"Network error during Slack dispatch: {exc}", retryable=True) from exc

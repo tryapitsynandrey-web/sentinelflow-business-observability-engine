@@ -1,5 +1,4 @@
-from datetime import datetime, timezone
-from typing import Dict
+from datetime import UTC, datetime
 
 from src.models.entities import AlertEvent
 
@@ -11,9 +10,9 @@ class AlertPolicy:
     """
 
     def __init__(self) -> None:
-        self._last_seen: Dict[str, datetime] = {}
-        self._last_dispatched: Dict[str, datetime] = {}
-        self._suppressed_counts: Dict[str, int] = {}
+        self._last_seen: dict[str, datetime] = {}
+        self._last_dispatched: dict[str, datetime] = {}
+        self._suppressed_counts: dict[str, int] = {}
 
     @staticmethod
     def _fingerprint(event: AlertEvent) -> str:
@@ -21,7 +20,7 @@ class AlertPolicy:
 
     def admit(self, event: AlertEvent, dedupe_window_seconds: int) -> AlertEvent | None:
         """Return the event to dispatch, or None if it is a duplicate."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         fingerprint = self._fingerprint(event)
         self._last_seen[fingerprint] = now
 
@@ -40,7 +39,7 @@ class AlertPolicy:
         return event
 
     def purge_old_state(self, max_age_seconds: int = 86400) -> None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for fingerprint, seen in list(self._last_seen.items()):
             if (now - seen).total_seconds() > max_age_seconds:
                 del self._last_seen[fingerprint]

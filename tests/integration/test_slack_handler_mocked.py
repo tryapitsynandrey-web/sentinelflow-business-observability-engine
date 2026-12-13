@@ -1,8 +1,10 @@
 """Tests for SlackHandler with mocked aiohttp sessions."""
+
+from datetime import UTC, datetime
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
-from unittest.mock import AsyncMock, patch, MagicMock
-from typing import Any, Dict
-from datetime import datetime, timezone
 
 from src.handlers.slack import SlackHandler
 from src.models.entities import AlertEvent
@@ -16,23 +18,24 @@ def mock_alert() -> AlertEvent:
         evaluator_type="test",
         severity="critical",
         message="Test webhook",
-        timestamp=datetime.now(timezone.utc),
+        timestamp=datetime.now(UTC),
         context={"value": 100.0},
     )
 
 
 @pytest.fixture
-def handler_config() -> Dict[str, Any]:
+def handler_config() -> dict[str, Any]:
     return {"webhook_url_env_key": "slack_webhook_url"}
 
 
 @pytest.mark.asyncio
 async def test_slack_handler_success(
-    handler_config: Dict[str, Any], mock_alert: AlertEvent, monkeypatch: pytest.MonkeyPatch
+    handler_config: dict[str, Any], mock_alert: AlertEvent, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/mock")
     # Clear the lru_cache so the new env var is picked up
     from src.config.settings import get_settings
+
     get_settings.cache_clear()
 
     handler = SlackHandler()
@@ -55,15 +58,14 @@ async def test_slack_handler_success(
 
 
 @pytest.mark.asyncio
-async def test_slack_handler_missing_webhook(
-    mock_alert: AlertEvent, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_slack_handler_missing_webhook(mock_alert: AlertEvent, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
     from src.config.settings import get_settings
+
     get_settings.cache_clear()
 
     handler = SlackHandler()
-    config: Dict[str, Any] = {"webhook_url_env_key": "slack_webhook_url"}
+    config: dict[str, Any] = {"webhook_url_env_key": "slack_webhook_url"}
 
     with pytest.raises(DispatchError, match="not configured"):
         await handler.dispatch(mock_alert, config)
@@ -71,10 +73,11 @@ async def test_slack_handler_missing_webhook(
 
 @pytest.mark.asyncio
 async def test_slack_handler_network_error(
-    handler_config: Dict[str, Any], mock_alert: AlertEvent, monkeypatch: pytest.MonkeyPatch
+    handler_config: dict[str, Any], mock_alert: AlertEvent, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/mock")
     from src.config.settings import get_settings
+
     get_settings.cache_clear()
 
     handler = SlackHandler()

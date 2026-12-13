@@ -1,11 +1,13 @@
 """Tests for Scheduler run-once and daemon modes."""
-import pytest
-import asyncio
-from unittest.mock import MagicMock, AsyncMock
 
-from src.engine.scheduler import Scheduler
-from src.engine.executor import Executor
+import asyncio
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
 from src.config.parser import AppConfig
+from src.engine.executor import Executor
+from src.engine.scheduler import Scheduler
 
 
 @pytest.fixture

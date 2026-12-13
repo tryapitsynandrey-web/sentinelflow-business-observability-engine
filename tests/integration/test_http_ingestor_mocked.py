@@ -1,7 +1,9 @@
 """Tests for HttpApiIngestor with mocked aiohttp sessions."""
+
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
-from unittest.mock import AsyncMock, patch, MagicMock
-from typing import Any, Dict
 
 from src.data.ingestors.http_api import HttpApiIngestor
 from src.utils.exceptions import IngestionError
@@ -13,7 +15,7 @@ def ingestor() -> HttpApiIngestor:
 
 
 @pytest.fixture
-def base_config() -> Dict[str, Any]:
+def base_config() -> dict[str, Any]:
     return {
         "url": "http://api.dummy.local/metrics",
         "method": "GET",
@@ -22,9 +24,7 @@ def base_config() -> Dict[str, Any]:
 
 
 @pytest.mark.asyncio
-async def test_http_ingestor_success(
-    ingestor: HttpApiIngestor, base_config: Dict[str, Any]
-) -> None:
+async def test_http_ingestor_success(ingestor: HttpApiIngestor, base_config: dict[str, Any]) -> None:
     mock_response = AsyncMock()
     mock_response.status = 200
     mock_response.headers = {"Content-Type": "application/json"}
@@ -46,16 +46,14 @@ async def test_http_ingestor_success(
 
 @pytest.mark.asyncio
 async def test_http_ingestor_missing_url(ingestor: HttpApiIngestor) -> None:
-    config: Dict[str, Any] = {"method": "GET"}
+    config: dict[str, Any] = {"method": "GET"}
 
     with pytest.raises(IngestionError, match="Missing 'url'"):
         await ingestor.fetch("test_metric", config)
 
 
 @pytest.mark.asyncio
-async def test_http_ingestor_network_error(
-    ingestor: HttpApiIngestor, base_config: Dict[str, Any]
-) -> None:
+async def test_http_ingestor_network_error(ingestor: HttpApiIngestor, base_config: dict[str, Any]) -> None:
     import aiohttp
 
     mock_session = AsyncMock()

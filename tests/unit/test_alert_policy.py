@@ -1,5 +1,6 @@
 """Tests for AlertPolicy deduplication."""
-from datetime import datetime, timedelta, timezone
+
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -13,7 +14,7 @@ def make_alert(severity: str = "high", message: str = "Testing") -> AlertEvent:
         severity=severity,  # type: ignore[arg-type]
         message=message,
         evaluator_type="test",
-        timestamp=datetime.now(timezone.utc),
+        timestamp=datetime.now(UTC),
         context={"value": 10.0},
     )
 

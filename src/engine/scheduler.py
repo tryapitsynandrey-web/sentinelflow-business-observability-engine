@@ -1,10 +1,9 @@
 import asyncio
 import time
-from typing import Any, Dict
 
+from src.config.parser import AppConfig
 from src.engine.executor import Executor
 from src.utils.logger import get_logger
-from src.config.parser import AppConfig
 
 logger = get_logger(__name__)
 
@@ -30,18 +29,14 @@ class Scheduler:
 
         interval: int = config.global_config.interval_seconds
 
-        logger.info(
-            f"Scheduler running in DAEMON mode (interval={interval}s)."
-        )
+        logger.info(f"Scheduler running in DAEMON mode (interval={interval}s).")
 
         self._running = True
         next_run = time.perf_counter()
 
         try:
             while self._running:
-
                 next_run += interval
-                cycle_start = time.perf_counter()
 
                 await self._executor.execute_batch(config)
 
@@ -53,14 +48,10 @@ class Scheduler:
                 sleep_time = next_run - now
 
                 if sleep_time > 0:
-                    logger.info(
-                        f"Sleeping {sleep_time:.2f}s until next cycle."
-                    )
+                    logger.info(f"Sleeping {sleep_time:.2f}s until next cycle.")
                     await asyncio.sleep(sleep_time)
                 else:
-                    logger.warning(
-                        f"Execution overran interval by {-sleep_time:.2f}s."
-                    )
+                    logger.warning(f"Execution overran interval by {-sleep_time:.2f}s.")
 
         except asyncio.CancelledError:
             logger.info("Scheduler received cancellation. Shutting down...")

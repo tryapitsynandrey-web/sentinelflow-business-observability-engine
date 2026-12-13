@@ -1,19 +1,18 @@
-from typing import Callable, TypeVar, Awaitable, ParamSpec, cast, Any
-import random
 import logging
-
-from tenacity import (
-    retry,
-    stop_after_attempt,
-    wait_exponential,
-    retry_if_exception,
-    before_sleep_log,
-    RetryCallState,
-)
+import random
+from collections.abc import Awaitable, Callable
+from typing import ParamSpec, TypeVar
 
 from aiohttp import ClientError
-from src.utils.exceptions import SentinelDomainError
+from tenacity import (
+    RetryCallState,
+    retry,
+    retry_if_exception,
+    stop_after_attempt,
+    wait_exponential,
+)
 
+from src.utils.exceptions import SentinelDomainError
 
 P = ParamSpec("P")
 R = TypeVar("R")

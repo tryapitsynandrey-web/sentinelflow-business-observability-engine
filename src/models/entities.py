@@ -1,8 +1,7 @@
-from datetime import datetime, timezone
-from typing import Any, Dict, Optional, Literal
+from datetime import datetime
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-
 
 SeverityLevel = Literal["low", "medium", "high", "critical"]
 
@@ -19,8 +18,8 @@ class MetricPayload(BaseModel):
 
     metric_id: str
     timestamp: datetime
-    value: Optional[float] = None
-    raw_data: Optional[Dict[str, Any]] = None
+    value: float | None = None
+    raw_data: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def validate_payload(self) -> "MetricPayload":
@@ -45,7 +44,7 @@ class AlertEvent(BaseModel):
     severity: SeverityLevel
     message: str
     timestamp: datetime
-    context: Dict[str, Any] = Field(default_factory=dict)
+    context: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def validate_timestamp(self) -> "AlertEvent":

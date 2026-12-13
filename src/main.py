@@ -1,24 +1,21 @@
-import asyncio
-import sys
 import argparse
+import asyncio
 import signal
-from typing import NoReturn, Any
+import sys
+from typing import Any, NoReturn
 
-from src.utils.logger import configure_logging, get_logger
-from src.utils.exceptions import ConfigError
-from src.config.parser import load_config, AppConfig
+from src.config.parser import AppConfig, load_config
 from src.core.policies import AlertPolicy
 from src.engine.executor import Executor
 from src.engine.scheduler import Scheduler
-
+from src.utils.exceptions import ConfigError
+from src.utils.logger import configure_logging, get_logger
 
 logger = get_logger("sentinelflow")
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="SentinelFlow Observability Engine"
-    )
+    parser = argparse.ArgumentParser(description="SentinelFlow Observability Engine")
     parser.add_argument(
         "--config",
         type=str,
@@ -39,6 +36,7 @@ async def async_main() -> int:
         return 1
 
     from src.config.settings import get_settings
+
     settings = get_settings()
 
     cfg_dict = config.model_dump(by_alias=True)
@@ -59,18 +57,14 @@ async def async_main() -> int:
 
     if missing_vars:
         logger.error(
-            "Configuration incomplete.",
-            extra={
-                "error_code": "CONFIGURATION_INCOMPLETE",
-                "missing": missing_vars
-            }
+            "Configuration incomplete.", extra={"error_code": "CONFIGURATION_INCOMPLETE", "missing": missing_vars}
         )
         return 1
 
-    from observability.tracing import configure_tracing
     from observability.metrics import Metrics, start_metrics_server
-    from runtime.readiness import Readiness
+    from observability.tracing import configure_tracing
     from runtime.admin_server import start_admin_server
+    from runtime.readiness import Readiness
     from runtime.resilience import ResilienceManager
 
     # Strict typed access
@@ -97,10 +91,7 @@ async def async_main() -> int:
     policy = AlertPolicy()
     resilience_manager = ResilienceManager()
     executor = Executor(
-        concurrency_limit=concurrency_limit,
-        policy=policy,
-        metrics=metrics_client,
-        resilience=resilience_manager
+        concurrency_limit=concurrency_limit, policy=policy, metrics=metrics_client, resilience=resilience_manager
     )
     scheduler = Scheduler(executor=executor)
 
@@ -128,9 +119,7 @@ async def async_main() -> int:
             await scheduler.run_once(config)
 
         elif scheduler_mode == "daemon":
-            daemon_task = asyncio.create_task(
-                scheduler.run_daemon(config)
-            )
+            daemon_task = asyncio.create_task(scheduler.run_daemon(config))
 
             await shutdown_event.wait()
 
