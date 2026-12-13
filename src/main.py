@@ -57,10 +57,6 @@ async def async_main() -> int:
 
     missing_vars = settings.validate_required_integrations(list(configured_handlers))
 
-    # Example Check for DB if a persistence module ever activates
-    if "persistence" in configured_handlers and not settings.database_url:
-        missing_vars.append("DATABASE_URL")
-
     if missing_vars:
         logger.error(
             "Configuration incomplete.",

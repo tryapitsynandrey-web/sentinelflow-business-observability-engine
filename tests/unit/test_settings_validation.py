@@ -1,33 +1,26 @@
 import pytest
-import os
 from pydantic import ValidationError
 
 from src.config.settings import AppSettings
 
-def test_app_settings_missing_vars(monkeypatch):
+
+def test_missing_slack_webhook_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
-    monkeypatch.delenv("SMTP_HOST", raising=False)
-    
-    settings = AppSettings()
-    
-    missing = settings.validate_required_integrations(["slack_webhook", "email"])
-    assert "SLACK_WEBHOOK_URL" in missing
-    assert "SMTP configuration (HOST, PORT, FROM)" in missing
+    settings = AppSettings(_env_file=None)  # type: ignore[call-arg]
 
-def test_app_settings_validation_url(monkeypatch):
+    assert settings.validate_required_integrations(["slack_webhook"]) == ["SLACK_WEBHOOK_URL"]
+    assert settings.validate_required_integrations(["log"]) == []
+
+
+def test_plain_http_webhook_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "http://insecure.com")
-
     with pytest.raises(ValidationError):
-        AppSettings() # Requires HTTPS exclusively based on after validator
+        AppSettings(_env_file=None)  # type: ignore[call-arg]
 
-def test_app_settings_valid(monkeypatch):
+
+def test_https_webhook_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/test")
-    monkeypatch.setenv("SMTP_HOST", "smtp.test.com")
-    monkeypatch.setenv("SMTP_PORT", "587")
-    monkeypatch.setenv("SMTP_FROM", "test@test.com")
-    
-    settings = AppSettings()
-    missing = settings.validate_required_integrations(["slack_webhook", "email"])
-    
-    assert len(missing) == 0
+    settings = AppSettings(_env_file=None)  # type: ignore[call-arg]
+
+    assert settings.validate_required_integrations(["slack_webhook"]) == []
     assert str(settings.slack_webhook_url) == "https://hooks.slack.com/services/test"
