@@ -24,11 +24,7 @@ def test_valid_minimal_config():
                         "value": 100
                     }
                 ],
-                "alert_policy": {
-                    "cooldown_seconds": 0,
-                    "dedupe_window_seconds": 0,
-                    "severity": "high"
-                },
+                "alert_policy": {"dedupe_window_seconds": 0},
                 "handlers": [
                     {
                         "type": "slack_webhook",
@@ -63,18 +59,34 @@ def test_config_invalid_enum():
     }
     with pytest.raises(ValidationError) as exc_info:
          AppConfig(**data)
-    assert "Input should be 'http_api'" in str(exc_info.value)
+    assert "invalid_type" in str(exc_info.value)
 
 def test_threshold_evaluator_invalid_operator():
-     data = {
-         "checks": [
-             {
-                 "metric_id": "t",
-                 "ingestor": {"type": "http_api", "url": "http://x"},
-                 "evaluators": [{"type": "threshold", "operator": "INVALID", "value": 1}],
-                 "handlers": [{"type": "slack_webhook", "webhook_url_env_key": "X"}]
-             }
-         ]
-     }
-     with pytest.raises(ValidationError):
-          AppConfig(**data)
+    data = {
+        "checks": [
+            {
+                "metric_id": "t",
+                "ingestor": {"type": "http_api", "url": "http://x"},
+                "evaluators": [{"type": "threshold", "operator": "INVALID", "value": 1}],
+                "handlers": [{"type": "slack_webhook", "webhook_url_env_key": "X"}]
+            }
+        ]
+    }
+    with pytest.raises(ValidationError):
+        AppConfig(**data)
+
+
+def test_unknown_alert_policy_key_is_rejected():
+    data = {
+        "checks": [
+            {
+                "metric_id": "t",
+                "ingestor": {"type": "http_api", "url": "http://x"},
+                "evaluators": [{"type": "threshold", "operator": ">", "value": 1}],
+                "alert_policy": {"cooldown_seconds": 60},
+                "handlers": [{"type": "slack_webhook", "webhook_url_env_key": "X"}]
+            }
+        ]
+    }
+    with pytest.raises(ValidationError, match="cooldown_seconds"):
+        AppConfig(**data)

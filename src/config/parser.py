@@ -89,9 +89,7 @@ class FreshnessEvaluatorConfig(StrictBaseModel):
 
 
 class AlertPolicyConfig(StrictBaseModel):
-    cooldown_seconds: int = Field(default=300, ge=0)
     dedupe_window_seconds: int = Field(default=3600, ge=0)
-    severity: Literal["low", "medium", "high", "critical"] = "high"
 
 
 class SlackHandlerConfig(StrictBaseModel):

@@ -120,7 +120,6 @@ checks:
         operator: "<"                # Supported: >, <, >=, <=
         value: 1
     alert_policy:
-      cooldown_seconds: 300
       dedupe_window_seconds: 3600
       severity: "high"              # low | medium | high | critical
     handlers:

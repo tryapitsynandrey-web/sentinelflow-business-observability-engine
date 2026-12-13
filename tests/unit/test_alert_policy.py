@@ -1,126 +1,66 @@
-"""Tests for AlertPolicy deduplication and cooldown logic."""
-import pytest
+"""Tests for AlertPolicy deduplication."""
 from datetime import datetime, timedelta, timezone
+
+import pytest
 
 from src.core.policies import AlertPolicy
 from src.models.entities import AlertEvent
 
 
-@pytest.fixture
-def alert_policy() -> AlertPolicy:
-    return AlertPolicy()
-
-
-@pytest.fixture
-def sample_alert() -> AlertEvent:
+def make_alert(severity: str = "high", message: str = "Testing") -> AlertEvent:
     return AlertEvent(
         metric_id="test_metric",
-        severity="high",
-        message="Testing",
+        severity=severity,  # type: ignore[arg-type]
+        message=message,
         evaluator_type="test",
         timestamp=datetime.now(timezone.utc),
         context={"value": 10.0},
     )
 
 
-def test_alert_policy_first_dispatch(
-    alert_policy: AlertPolicy, sample_alert: AlertEvent
-) -> None:
-    result = alert_policy.should_dispatch(
-        sample_alert.metric_id,
-        sample_alert.evaluator_type,
-        sample_alert.severity,
-        3600,
-        300,
-        event=sample_alert,
-    )
-    assert result is True
+@pytest.fixture
+def policy() -> AlertPolicy:
+    return AlertPolicy()
 
 
-def test_alert_policy_cooldown_suppression(
-    alert_policy: AlertPolicy, sample_alert: AlertEvent
-) -> None:
-    # First dispatch allowed
-    assert (
-        alert_policy.should_dispatch(
-            sample_alert.metric_id,
-            sample_alert.evaluator_type,
-            sample_alert.severity,
-            3600,
-            300,
-            event=sample_alert,
-        )
-        is True
-    )
-
-    # Immediate subsequent dispatch suppressed (within dedupe window)
-    assert (
-        alert_policy.should_dispatch(
-            sample_alert.metric_id,
-            sample_alert.evaluator_type,
-            sample_alert.severity,
-            3600,
-            300,
-            event=sample_alert,
-        )
-        is False
-    )
+def test_first_alert_is_dispatched_unchanged(policy: AlertPolicy) -> None:
+    alert = make_alert()
+    assert policy.admit(alert, dedupe_window_seconds=300) == alert
 
 
-def test_alert_policy_different_severity(
-    alert_policy: AlertPolicy, sample_alert: AlertEvent
-) -> None:
-    alert_policy.should_dispatch(
-        sample_alert.metric_id,
-        sample_alert.evaluator_type,
-        sample_alert.severity,
-        3600,
-        300,
-        event=sample_alert,
-    )
-
-    # Same metric, different severity -> should dispatch
-    new_alert = AlertEvent(
-        metric_id="test_metric",
-        severity="critical",
-        message="Testing escalation",
-        evaluator_type="test",
-        timestamp=datetime.now(timezone.utc),
-        context={"value": 15.0},
-    )
-    assert (
-        alert_policy.should_dispatch(
-            new_alert.metric_id,
-            new_alert.evaluator_type,
-            new_alert.severity,
-            3600,
-            300,
-            event=new_alert,
-        )
-        is True
-    )
+def test_repeat_inside_window_is_suppressed(policy: AlertPolicy) -> None:
+    policy.admit(make_alert(), dedupe_window_seconds=300)
+    assert policy.admit(make_alert(), dedupe_window_seconds=300) is None
 
 
-def test_alert_policy_purge_old_state(alert_policy: AlertPolicy) -> None:
-    alert = AlertEvent(
-        metric_id="test_metric",
-        severity="high",
-        message="Testing",
-        evaluator_type="test",
-        timestamp=datetime.now(timezone.utc),
-    )
-    alert_policy.should_dispatch(
-        alert.metric_id,
-        alert.evaluator_type,
-        alert.severity,
-        3600,
-        300,
-        event=alert,
-    )
+def test_different_severity_has_its_own_window(policy: AlertPolicy) -> None:
+    policy.admit(make_alert("high"), dedupe_window_seconds=300)
+    assert policy.admit(make_alert("critical"), dedupe_window_seconds=300) is not None
 
-    fp = "test_metric:test:high"
-    assert fp in alert_policy._last_dispatched
 
-    # purge_old_state uses max_age_seconds (not max_age_hours)
-    alert_policy.purge_old_state(max_age_seconds=0)
-    assert fp not in alert_policy._last_dispatched
+def test_alert_after_window_reports_suppressed_count(policy: AlertPolicy) -> None:
+    policy.admit(make_alert(), dedupe_window_seconds=300)
+    policy.admit(make_alert(), dedupe_window_seconds=300)
+    policy.admit(make_alert(), dedupe_window_seconds=300)
+    policy._last_dispatched["test_metric:test:high"] -= timedelta(seconds=301)
+
+    sent = policy.admit(make_alert(message="Still breaching"), dedupe_window_seconds=300)
+
+    assert sent is not None
+    assert sent.message == "Still breaching (suppressed 2 times since last alert)"
+    assert policy.admit(make_alert(), dedupe_window_seconds=300) is None
+
+
+def test_zero_window_never_suppresses(policy: AlertPolicy) -> None:
+    policy.admit(make_alert(), dedupe_window_seconds=0)
+    assert policy.admit(make_alert(), dedupe_window_seconds=0) is not None
+
+
+def test_purge_old_state(policy: AlertPolicy) -> None:
+    policy.admit(make_alert(), dedupe_window_seconds=300)
+    assert "test_metric:test:high" in policy._last_dispatched
+
+    policy.purge_old_state(max_age_seconds=0)
+
+    assert policy._last_dispatched == {}
+    assert policy._last_seen == {}

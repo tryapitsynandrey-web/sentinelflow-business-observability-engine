@@ -180,27 +180,17 @@ class Executor:
                     if not isinstance(policy_cfg, dict):
                         policy_cfg = {}
                         
-                    cooldown_raw = policy_cfg.get("cooldown_seconds", 300)
-                    cooldown = int(cooldown_raw) if isinstance(cooldown_raw, (int, float, str)) and str(cooldown_raw).isdigit() else 300
-                    
-                    dedupe_raw = policy_cfg.get("dedupe_window_seconds", 3600)
-                    dedupe = int(dedupe_raw) if isinstance(dedupe_raw, (int, float, str)) and str(dedupe_raw).isdigit() else 3600
-        
+                    dedupe = int(policy_cfg.get("dedupe_window_seconds", 3600))
+
                     handlers_cfg = check_config.get("handlers", [])
                     if not isinstance(handlers_cfg, list):
                         handlers_cfg = []
-        
-                    for alert_event in valid_events:
-                        if not self._policy.should_dispatch(
-                            alert_event.metric_id,
-                            alert_event.evaluator_type,
-                            alert_event.severity,
-                            cooldown,
-                            dedupe,
-                            event=alert_event,
-                        ):
+
+                    for raw_event in valid_events:
+                        alert_event = self._policy.admit(raw_event, dedupe)
+                        if alert_event is None:
                             context_logger.info("Alert suppressed by policy.", extra={"check_id": metric_id})
-                            self.metrics.inc_alert(metric_id, alert_event.evaluator_type, alert_event.severity, "suppressed")
+                            self.metrics.inc_alert(metric_id, raw_event.evaluator_type, raw_event.severity, "suppressed")
                             continue
         
                         dispatch_tasks = []
