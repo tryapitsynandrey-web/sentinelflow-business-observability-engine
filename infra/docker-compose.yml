@@ -1,35 +1,48 @@
+# Local demo stack. Ports are bound to 127.0.0.1; Grafana allows anonymous read-only access.
 services:
+  demo-source:
+    image: nginx:1.30.9-alpine
+    volumes:
+      - ./demo:/usr/share/nginx/html:ro
+
   sentinelflow:
     build:
       context: ..
       dockerfile: Dockerfile
+    command: ["python", "-m", "src.main", "--config", "config.compose.yaml"]
+    volumes:
+      - ./config.compose.yaml:/app/config.compose.yaml:ro
     ports:
-      - "9108:9108"
-      - "9109:9109"
-    environment:
-      - OTLP_ENDPOINT=http://otel-collector:4317
+      - "127.0.0.1:9108:9108"
+      - "127.0.0.1:9109:9109"
     depends_on:
+      - demo-source
       - otel-collector
 
   prometheus:
-    image: prom/prometheus
+    image: prom/prometheus:v3.17.0
     volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
 
   grafana:
-    image: grafana/grafana
+    image: grafana/grafana:13.3.3
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/sentinelflow.json
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
-      - ./grafana/provisioning:/etc/grafana/provisioning
-      - ./grafana/dashboards:/var/lib/grafana/dashboards
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
 
   otel-collector:
-    image: otel/opentelemetry-collector
+    image: otel/opentelemetry-collector:0.167.0
     volumes:
-      - ./otel-collector-config.yaml:/etc/otelcol/config.yaml
+      - ./otel-collector-config.yaml:/etc/otelcol/config.yaml:ro
     ports:
-      - "4317:4317"
-      - "4318:4318"
+      - "127.0.0.1:4318:4318"

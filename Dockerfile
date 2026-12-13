@@ -9,7 +9,10 @@ COPY runtime/ runtime/
 COPY resilience/ resilience/
 COPY config.yaml .
 
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir . \
+    && useradd --create-home --uid 10001 sentinel
+
+USER sentinel
 
 EXPOSE 9108 9109
 

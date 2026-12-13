@@ -90,3 +90,14 @@ def test_unknown_alert_policy_key_is_rejected():
     }
     with pytest.raises(ValidationError, match="cooldown_seconds"):
         AppConfig(**data)
+
+
+@pytest.mark.parametrize("path", ["config.yaml", "infra/config.compose.yaml"])
+def test_shipped_configs_are_valid(path: str) -> None:
+    from pathlib import Path
+
+    from src.config.parser import load_config
+
+    root = Path(__file__).resolve().parents[2]
+    config = load_config(str(root / path))
+    assert [c.metric_id for c in config.checks] == ["orders_last_hour", "payment_error_rate"]
