@@ -293,3 +293,58 @@ async def test_batch_returns_the_number_of_checks_that_did_not_complete() -> Non
     finally:
         ingestor.should_fail = False
     assert failed == 1
+
+
+def _breaching_check(metric_id: str, timeout: float = 5.0) -> dict[str, Any]:
+    return {
+        "metric_id": metric_id,
+        "ingestor": {"type": "dummy_api"},
+        "evaluators": [{"type": "dummy_eval"}],
+        "alert_policy": {"dedupe_window_seconds": 3600},
+        "handlers": [{"type": "dummy_webhook"}],
+        "resilience": {"timeout_seconds": timeout},
+    }
+
+
+@pytest.mark.asyncio
+async def test_alert_cut_off_by_a_timeout_is_retried_on_the_next_breach(
+    base_components: tuple[Executor, AlertPolicy, Metrics, ResilienceManager],
+) -> None:
+    executor, _, _, _ = base_components
+    evaluator = Registry.get_evaluator("dummy_eval")
+    handler = Registry.get_handler("dummy_webhook")
+    assert isinstance(evaluator, DummyEvaluator) and isinstance(handler, DummyHandler)
+    handler.dispatched_alerts.clear()
+
+    evaluator.should_breach = True
+    try:
+        handler.delay = 0.5
+        assert await executor._execute_single_check(_breaching_check("stalled_dispatch", 0.05), "daemon") is False
+        handler.delay = 0.0
+        assert await executor._execute_single_check(_breaching_check("stalled_dispatch", 0.05), "daemon") is True
+    finally:
+        evaluator.should_breach = False
+        handler.delay = 0.0
+
+    assert len(handler.dispatched_alerts) == 1
+
+
+@pytest.mark.asyncio
+async def test_check_whose_alert_was_not_delivered_counts_as_not_completed(
+    base_components: tuple[Executor, AlertPolicy, Metrics, ResilienceManager],
+) -> None:
+    executor, _, _, _ = base_components
+    evaluator = Registry.get_evaluator("dummy_eval")
+    handler = Registry.get_handler("dummy_webhook")
+    assert isinstance(evaluator, DummyEvaluator) and isinstance(handler, DummyHandler)
+
+    evaluator.should_breach = True
+    handler.should_fail = True
+    try:
+        failed = await executor.execute_batch(_BatchConfig([_breaching_check("undelivered_batch")]))  # type: ignore[arg-type]
+    finally:
+        evaluator.should_breach = False
+        handler.should_fail = False
+
+    assert failed == 1
+    assert [r["success"] for r in await executor.history.get_recent("undelivered_batch")] == [False]

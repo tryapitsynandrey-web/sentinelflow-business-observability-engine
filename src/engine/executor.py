@@ -104,7 +104,10 @@ class Executor:
         self._policy.purge_old_state()
 
     async def _execute_single_check(self, check_config: dict[str, Any], scheduler_mode: str) -> bool:
-        """Return False if the check timed out or was skipped; ingestion and evaluation errors propagate."""
+        """Return False if the check timed out, was skipped or could not deliver an alert.
+
+        Ingestion and evaluation errors propagate.
+        """
         metric_id = check_config.get("metric_id")
         if not isinstance(metric_id, str) or not metric_id:
             metric_id = "unknown"
@@ -115,7 +118,7 @@ class Executor:
 
         check_resilience = await self.resilience.for_check(metric_id, resilience_cfg)
 
-        async def run_pipeline() -> None:
+        async def run_pipeline() -> bool:
             self.metrics.inc_check(metric_id, "started")
             self.metrics.inflight_inc(metric_id)
             context_logger = get_logger(f"{__name__}.{metric_id}")
@@ -167,7 +170,7 @@ class Executor:
                         self.metrics.observe_check_duration(metric_id, duration)
                         self.metrics.inc_check(metric_id, "passed")
                         self.metrics.record_success(metric_id, datetime.now(UTC).timestamp())
-                        return
+                        return True
 
                     # POLICY + DISPATCH
                     policy_cfg = check_config.get("alert_policy", {})
@@ -180,6 +183,7 @@ class Executor:
                     if not isinstance(handlers_cfg, list):
                         handlers_cfg = []
 
+                    all_delivered = True
                     for raw_event in valid_events:
                         alert_event = self._policy.admit(raw_event, dedupe)
                         if alert_event is None:
@@ -207,9 +211,16 @@ class Executor:
                             handler = Registry.get_handler(handler_type)
                             dispatch_tasks.append(run_dispatch(handler, alert_event, handler_cfg, handler_type))
 
-                        results = await asyncio.gather(*dispatch_tasks, return_exceptions=True)
-                        if results and all(isinstance(res, Exception) for res in results):
-                            self._policy.forget(raw_event)
+                        delivered = False
+                        try:
+                            results = await asyncio.gather(*dispatch_tasks, return_exceptions=True)
+                            delivered = any(not isinstance(res, Exception) for res in results)
+                        finally:
+                            # Also runs when a timeout cancels the dispatch: an undelivered alert must not
+                            # hold the dedupe window, or the next breach would be suppressed.
+                            if not delivered:
+                                self._policy.forget(raw_event)
+                                all_delivered = False
                         for res in results:
                             if isinstance(res, Exception):
                                 self.metrics.inc_alert(
@@ -230,10 +241,11 @@ class Executor:
                     context_logger.info(
                         "Check completed with alerts.", extra={"check_id": metric_id, "duration_ms": duration * 1000}
                     )
-                    await self.history.add_result(metric_id, True, duration * 1000)
+                    await self.history.add_result(metric_id, all_delivered, duration * 1000)
                     self.metrics.observe_check_duration(metric_id, duration)
                     self.metrics.inc_check(metric_id, "alerted")
                     self.metrics.record_success(metric_id, datetime.now(UTC).timestamp())
+                    return all_delivered
 
                 except asyncio.CancelledError:
                     # Timeouts arrive here as cancellation; the caller records them once as "timeout".
@@ -262,7 +274,7 @@ class Executor:
 
         start_outer = time.perf_counter()
         try:
-            await check_resilience.execute(run_pipeline)
+            ok = await check_resilience.execute(run_pipeline)
         except CircuitBreakerOpenException:
             get_logger(f"{__name__}.{metric_id}").warning(
                 "Check skipped: circuit open.",
@@ -281,10 +293,10 @@ class Executor:
             self.metrics.inc_check(metric_id, "timeout")
             self.metrics.observe_check_duration(metric_id, duration_outer)
             return False
-        return True
+        return ok
 
     async def execute_batch(self, config: AppConfig) -> int:
-        """Run every check once and return how many failed, timed out or were skipped."""
+        """Run every check once; return how many failed, timed out, were skipped or left an alert undelivered."""
 
         cfg_dict = config.model_dump(by_alias=True)
         checks: Any = cfg_dict.get("checks", [])

@@ -24,7 +24,7 @@ flowchart LR
 ```
 
 - **Isolation.** Each check runs under its own timeout and circuit breaker; a global semaphore caps how many run at once. A slow or failing API never blocks the other checks, and timeouts count towards opening the breaker.
-- **Deduplication.** An alert is identified by metric, evaluator and severity. Repeats inside `dedupe_window_seconds` (up to a day) are counted, not sent; the first alert after the window says how many were held back. If no handler manages to deliver an alert, the next breach is sent again instead of being suppressed.
+- **Deduplication.** An alert is identified by metric, evaluator and severity. Repeats inside `dedupe_window_seconds` (up to a day) are counted, not sent; the first alert after the window says how many were held back. If no handler delivers an alert (errors, or a timeout during delivery), the next breach is sent again instead of being suppressed.
 - **Telemetry.** Counters for check outcomes and alerts, histograms for check, fetch and dispatch time, a last-success timestamp per check, and a span for every stage.
 
 ## Quick start
@@ -42,7 +42,7 @@ make demo-source
 make run
 ```
 
-`payment_error_rate` is 0.031 against a `> 0.02` rule, so you get one alert as a JSON log line on the `sentinelflow.alerts` logger; `orders_last_hour` (42, alert below 20) passes. In `run_once` mode the process exits after one batch, with code 1 if any check failed, timed out or was skipped, so it can run from cron or CI. The Docker stack below keeps it running so you can watch the metrics.
+`payment_error_rate` is 0.031 against a `> 0.02` rule, so you get one alert as a JSON log line on the `sentinelflow.alerts` logger; `orders_last_hour` (42, alert below 20) passes. In `run_once` mode the process exits after one batch, with code 1 if any check failed, timed out, was skipped or could not deliver its alert, so it can run from cron or CI. The Docker stack below keeps it running so you can watch the metrics.
 
 ### Full stack with Prometheus and Grafana
 
@@ -93,7 +93,7 @@ make check        # ruff, mypy --strict, pytest
 make coverage
 ```
 
-74 tests that need nothing outside the machine: unit tests for evaluators, the alert policy, the executor (concurrency limit, timeouts opening the breaker, redelivery after a failed dispatch), the circuit breaker and config validation; integration tests for the HTTP ingestor and Slack handler, including checks that the webhook URL never reaches errors or spans, and one that runs the shipped `config.yaml` against a local HTTP server. Line coverage is 70%; `src/main.py` and the admin server are exercised only by the Docker stack. CI runs the checks on Python 3.11, 3.12 and 3.13 and builds the image.
+76 tests that need nothing outside the machine: unit tests for evaluators, the alert policy, the executor (concurrency limit, timeouts opening the breaker, redelivery after a failed or timed-out dispatch), the circuit breaker and config validation; integration tests for the HTTP ingestor and Slack handler, including checks that the webhook URL never reaches errors or spans, and one that runs the shipped `config.yaml` against a local HTTP server. Line coverage is 70%; `src/main.py` and the admin server are exercised only by the Docker stack. CI runs the checks on Python 3.11, 3.12 and 3.13 and builds the image.
 
 ## Design notes
 

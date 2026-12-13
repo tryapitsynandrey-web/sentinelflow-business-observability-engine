@@ -52,9 +52,12 @@ class DummyEvaluator(BaseEvaluator[dict[str, Any]]):
 class DummyHandler(BaseHandler[dict[str, Any]]):
     def __init__(self) -> None:
         self.should_fail: bool = False
+        self.delay: float = 0.0
         self.dispatched_alerts: list[AlertEvent] = []
 
     async def dispatch(self, event: AlertEvent, config: dict[str, Any]) -> None:
+        if self.delay > 0:
+            await asyncio.sleep(self.delay)
         if self.should_fail:
             raise ConnectionError("Simulated dispatch error")
         self.dispatched_alerts.append(event)
