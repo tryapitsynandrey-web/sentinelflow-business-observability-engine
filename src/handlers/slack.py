@@ -135,6 +135,13 @@ class SlackHandler(BaseHandler[dict[str, Any]]):
                 extra={"metric_id": event.metric_id, "severity": event.severity},
             )
 
+        except aiohttp.ClientResponseError as exc:
+            await self._breaker.record_failure()
+            # str(exc) contains the webhook URL, which is the secret; report the status only.
+            raise DispatchError(
+                f"Slack returned HTTP {exc.status}",
+                retryable=exc.status == 429 or exc.status >= 500,
+            ) from None
         except aiohttp.ClientError as exc:
             await self._breaker.record_failure()
-            raise DispatchError(f"Network error during Slack dispatch: {exc}", retryable=True) from exc
+            raise DispatchError(f"Network error during Slack dispatch: {type(exc).__name__}", retryable=True) from None

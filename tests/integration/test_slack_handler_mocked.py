@@ -93,3 +93,38 @@ async def test_slack_handler_network_error(
 
     with pytest.raises(DispatchError, match="Network error"):
         await handler.dispatch(mock_alert, handler_config)
+
+
+@pytest.mark.asyncio
+async def test_slack_http_error_does_not_leak_webhook_url(
+    handler_config: dict[str, Any], mock_alert: AlertEvent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secret_url = "https://hooks.slack.com/services/T000/B000/secret-token"
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", secret_url)
+    from src.config.settings import get_settings
+
+    get_settings.cache_clear()
+
+    import aiohttp
+    from multidict import CIMultiDict, CIMultiDictProxy
+    from yarl import URL
+
+    request_info = aiohttp.RequestInfo(
+        url=URL(secret_url), method="POST", headers=CIMultiDictProxy(CIMultiDict()), real_url=URL(secret_url)
+    )
+    response_error = aiohttp.ClientResponseError(request_info, (), status=404, message="Not Found")
+    assert "secret-token" in str(response_error)
+
+    mock_session = AsyncMock()
+    mock_session.post = MagicMock(side_effect=response_error)
+    handler = SlackHandler()
+    handler._session = mock_session
+
+    with pytest.raises(DispatchError) as exc_info:
+        await handler.dispatch(mock_alert, handler_config)
+
+    assert "Slack returned HTTP 404" in str(exc_info.value)
+    assert "secret-token" not in str(exc_info.value)
+    assert exc_info.value.retryable is False
+    assert mock_session.post.call_count == 1
+    assert exc_info.value.__cause__ is None
