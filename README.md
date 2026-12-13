@@ -1,249 +1,122 @@
-# 🛰️ SentinelFlow — Business Observability Engine
+# SentinelFlow
 
-**SentinelFlow** is an asynchronous, config-driven observability engine that evaluates business metrics, detects threshold breaches, and dispatches structured alerts — with built-in resilience, tracing, and Prometheus telemetry.
+[![CI](https://github.com/tryapitsynandrey-web/sentinelflow-business-observability-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/tryapitsynandrey-web/sentinelflow-business-observability-engine/actions/workflows/ci.yml)
 
-Built for **SRE teams**, **platform engineers**, and **backend developers** who need reliable metric monitoring without vendor lock-in.
+SentinelFlow watches business metrics that live behind HTTP APIs: orders in the last hour, payment error rate, queue depth. You describe each check in YAML; the engine fetches the number, compares it with a rule, holds back repeat alerts and sends the rest to a log or to Slack. Every run is counted in Prometheus and traced with OpenTelemetry, so the monitor itself can be monitored.
 
----
+It is a personal project built to practise the reliability side of analytics work: bounded concurrency, timeouts, circuit breakers, alert deduplication and honest telemetry. It has not run in production.
 
-![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
-![Typing](https://img.shields.io/badge/mypy-strict-blue?logo=python&logoColor=white)
-![Async](https://img.shields.io/badge/async-asyncio-green?logo=python&logoColor=white)
-![Prometheus](https://img.shields.io/badge/Metrics-Prometheus-E6522C?logo=prometheus&logoColor=white)
-![OpenTelemetry](https://img.shields.io/badge/Tracing-OpenTelemetry-7B61FF?logo=opentelemetry&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-42%20Passing-brightgreen)
+![Grafana dashboard of the demo stack: checks run, failure share, alerts sent and suppressed, outcomes per minute, p95 latency, time since last success](docs/images/dashboard.png)
 
----
+*The demo stack after a few minutes: one healthy check, one breaching check whose repeat alerts are suppressed for five minutes at a time.*
 
-## 📌 Business Context
+## How a check runs
 
-Modern infrastructure generates metrics across dozens of services. Teams face two recurring problems:
-
-1. **Alert fatigue** — noisy, undeduplicated notifications from naive threshold checks.
-2. **Fragile monitoring** — one failing check stalls the entire pipeline.
-
-SentinelFlow addresses both by providing:
-
-- **Isolated, bounded-concurrency execution** — one slow or failing check never blocks others.
-- **Cooldown-based alert aggregation** — duplicate alerts are suppressed within configurable windows.
-- **Circuit breakers per check** — cascading failures are automatically contained.
-- **Full pipeline observability** — every ingestion, evaluation, and dispatch is traced and metered.
-
-**Who benefits:** SRE teams reducing MTTR, backend teams adding custom business metric checks, platform engineers building internal monitoring foundations.
-
----
-
-## 🛠️ Tech Stack
-
-| Category | Technology |
-|----------|------------|
-| Language | Python 3.11+ |
-| Async Runtime | `asyncio`, `aiohttp` |
-| Config & Validation | Pydantic v2 (strict models), PyYAML |
-| Metrics | `prometheus-client` (Counter, Histogram, Gauge) |
-| Tracing | OpenTelemetry SDK + OTLP HTTP exporter |
-| Resilience | Circuit breaker, per-check timeouts, bounded semaphores |
-| Retry | `tenacity` with exponential backoff + jitter |
-| Persistence | `aiosqlite` (async SQLite) |
-| Testing | `pytest`, `pytest-asyncio` (42 deterministic tests) |
-| Type Safety | `mypy --strict` (zero errors, zero `type: ignore`) |
-| Containerization | Docker, Docker Compose |
-
----
-
-## 🏗️ Architecture
-
-```
-┌──────────────────────────────────────────────────────────────────┐
-│                        config.yaml + .env                        │
-└──────────────┬───────────────────────────────────┬───────────────┘
-               │                                   │
-        ┌──────▼──────┐                     ┌──────▼──────┐
-        │  AppConfig  │                     │ AppSettings │
-        │ (Pydantic)  │                     │(env secrets)│
-        └──────┬──────┘                     └─────────────┘
-               │
-        ┌──────▼──────┐
-        │  Scheduler  │──── run_once / daemon
-        └──────┬──────┘
-               │
-        ┌──────▼──────┐     ┌──────────────┐
-        │  Executor   │────▶│  Resilience   │
-        │ (semaphore) │     │  (CB + timeout)│
-        └──┬───┬───┬──┘     └──────────────┘
-           │   │   │
-     ┌─────▼┐ ┌▼────┐ ┌─▼───────┐
-     │Ingest│ │Eval  │ │Handler  │
-     │(HTTP)│ │(Thr/ │ │(Slack)  │
-     │      │ │Fresh)│ │         │
-     └──────┘ └──────┘ └─────────┘
-           │       │         │
-     ┌─────▼───────▼─────────▼─────┐
-     │     Observability Layer      │
-     │  Prometheus │ OTLP Tracing   │
-     └─────────────────────────────┘
+```mermaid
+flowchart LR
+    S[Scheduler<br/>run once or every N s] --> E[Executor<br/>semaphore, per-check timeout<br/>and circuit breaker]
+    E --> I[HTTP ingestor<br/>JSON value at json_path]
+    I --> V[Evaluators<br/>threshold, freshness]
+    V -->|breach| P[Alert policy<br/>dedupe window]
+    P -->|new or window passed| H[Handlers<br/>log, Slack]
+    P -->|duplicate| X[counted as suppressed]
+    E -.-> M[(Prometheus metrics<br/>OTLP traces)]
 ```
 
-| Component | Responsibility |
-|-----------|---------------|
-| **Ingestor** | Fetches metric payloads from external sources (HTTP REST APIs) |
-| **Evaluator** | Analyzes payloads against configurable rules (threshold, freshness) |
-| **AlertPolicy** | Deduplicates and rate-limits alerts using cooldown windows |
-| **Executor** | Orchestrates check execution with bounded concurrency |
-| **Resilience** | Per-check circuit breakers, timeouts, and semaphore isolation |
-| **Observability** | Prometheus counters/histograms + OpenTelemetry distributed traces |
+- **Isolation.** Each check runs under its own timeout and circuit breaker; a global semaphore caps how many run at once. A slow or failing API never blocks the other checks.
+- **Deduplication.** An alert is identified by metric, evaluator and severity. Repeats inside `dedupe_window_seconds` are counted, not sent; the first alert after the window says how many were held back.
+- **Telemetry.** Counters for check outcomes and alerts, histograms for check, fetch and dispatch time, a last-success timestamp per check, and a span for every stage.
 
----
+## Quick start
 
-## ⚡ Key Capabilities
-
-| Capability | Detail |
-|------------|--------|
-| 🔒 **Circuit Breaker** | Prevents cascading failures — auto-opens after N failures, resets after timeout |
-| ⏱️ **Per-Check Timeout** | Each check runs in isolated `asyncio.wait_for` — no blocking the pipeline |
-| 📊 **Prometheus Metrics** | Check counts, durations, in-flight gauges, HTTP request tracking |
-| 🔍 **Distributed Tracing** | End-to-end spans for ingest → evaluate → dispatch via OTLP |
-| 🔇 **Alert Deduplication** | Cooldown + dedupe windows suppress repeated alerts intelligently |
-| 🩺 **Health Endpoints** | `/healthz` and `/readyz` for liveness/readiness probes |
-| 📝 **Structured Logging** | JSON-formatted logs with correlation context for production debugging |
-| 🔄 **Retry with Backoff** | Exponential backoff + jitter on transient network failures |
-| 🧪 **Strict Type Safety** | `mypy --strict` across entire codebase — zero `Any` leakage |
-
----
-
-## 📈 Observability Dashboard
-
-SentinelFlow exposes three observability surfaces:
-
-| Endpoint | Port | Purpose |
-|----------|------|---------|
-| Prometheus `/metrics` | `9108` | Scrape target for Grafana/Alertmanager |
-| Admin `/healthz` `/readyz` | `9109` | Kubernetes-style liveness/readiness probes |
-| OTLP traces | `4317` | Distributed tracing to Jaeger/Tempo/Collector |
-
-**Metrics exported:**
-
-- `sentinelflow_checks_total` — total checks executed (by check_id, status)
-- `sentinelflow_check_duration_seconds` — histogram of check latencies
-- `sentinelflow_inflight_requests` — gauge of currently running checks
-- `sentinelflow_http_requests_total` — outbound HTTP request counts
-
----
-
-## 🚀 How to Run
-
-### Local Setup
+Needs Python 3.11+.
 
 ```bash
-# 1. Clone
-git clone <repository_url>
-cd SentinelFlow_Business_Observability_Engine
+python -m venv .venv && source .venv/bin/activate
+pip install ".[dev]"
 
-# 2. Create virtualenv
-python3 -m venv .venv
-source .venv/bin/activate        # Mac/Linux
-# .venv\Scripts\activate          # Windows
+# terminal 1: serve the sample metrics (infra/demo/metrics.json)
+make demo-source
 
-# 3. Install
-pip install .                     # Runtime only
-pip install ".[dev]"              # With pytest + mypy
-
-# 4. Configure
-cp .env.example .env
-# Edit .env → set SLACK_WEBHOOK_URL if using Slack handler
-
-# 5. Run
-python -m src.main
+# terminal 2: run both checks once
+make run
 ```
 
-### Docker Setup
+`payment_error_rate` is 0.031 against a `> 0.02` rule, so you get one alert as a JSON log line on the `sentinelflow.alerts` logger; `orders_last_hour` (42, alert below 20) passes. In `run_once` mode the process exits after one batch; the Docker stack below keeps it running so you can watch the metrics.
+
+### Full stack with Prometheus and Grafana
 
 ```bash
-cd infra
-docker compose up --build
+docker compose -f infra/docker-compose.yml up --build
 ```
 
-### Run Tests
+This starts the engine in daemon mode (every 15 s, `infra/config.compose.yaml`), an nginx container serving the sample metrics, Prometheus, an OpenTelemetry collector that prints received spans, and Grafana with the dashboard above at <http://localhost:3000> (anonymous read-only access, ports bound to 127.0.0.1). `docker compose -f infra/docker-compose.yml logs -f otel-collector` shows the traces arriving.
 
-```bash
-pytest tests/ -v                  # 42 deterministic tests
-```
+## Configuration
 
-### Run Type Checks
-
-```bash
-mypy --strict src observability runtime resilience
-```
-
----
-
-## ⚙️ Configuration Guide
-
-SentinelFlow uses two configuration sources:
-
-### `config.yaml` — Pipeline Definition
+`config.yaml` defines the checks; pydantic validates it on start and rejects unknown keys. Secrets come from the environment or `.env` (see `.env.example`); only `SLACK_WEBHOOK_URL` is read, and only when a check uses the Slack handler.
 
 ```yaml
-global:
-  concurrency_limit: 10           # Max parallel checks
-  scheduler_mode: "run_once"      # or "daemon"
-  interval_seconds: 60            # Daemon polling interval
-  default_timeout_seconds: 15.0
-
 checks:
-  - metric_id: "api_health"
+  - metric_id: "payment_error_rate"
     ingestor:
       type: "http_api"
-      url: "https://api.example.com/status"
-      method: "GET"
+      url: "http://localhost:8000/metrics.json"
+      json_path: "payment_error_rate"   # dot path, list indexes allowed: "data.0.value"
     evaluators:
       - type: "threshold"
-        operator: "<"
-        value: 1
+        operator: ">"                   # <, <=, >, >=, between ([low, high])
+        value: 0.02
+        severity: "high"
+    alert_policy:
+      dedupe_window_seconds: 300
     handlers:
-      - type: "slack_webhook"
-        webhook_url_env_key: "SLACK_WEBHOOK_URL"
+      - type: "log"                     # or: type: "slack_webhook", webhook_url_env_key: "SLACK_WEBHOOK_URL"
     resilience:
       timeout_seconds: 10.0
-      circuit_breaker:
-        enabled: true
-        failure_threshold: 5
+      circuit_breaker: {enabled: true, failure_threshold: 5, reset_timeout_seconds: 30}
 ```
 
-### `.env` — Secrets & Environment
+The `global` block sets the concurrency limit, `run_once` or `daemon` mode, the polling interval, and the metrics (9108), admin (9109) and OTLP/HTTP (4318) endpoints. Set `tracing_enabled: false` when no collector is running; the local `config.yaml` does.
 
-| Variable | Purpose |
-|----------|---------|
-| `SLACK_WEBHOOK_URL` | Slack Incoming Webhook endpoint (must be HTTPS) |
-| `OTLP_ENDPOINT` | OpenTelemetry collector address |
-| `METRICS_PORT` | Prometheus metrics server port (default: 9108) |
-| `ADMIN_PORT` | Admin health/ready server port (default: 9109) |
-| `DATABASE_URL` | SQLite connection string |
+| Endpoint | Purpose |
+|---|---|
+| `:9108/metrics` | Prometheus scrape target |
+| `:9109/healthz`, `:9109/readyz` | liveness and readiness (not ready while a daemon shuts down) |
 
----
+Main metrics: `sentinelflow_checks_total{check_id,status}` (started, passed, alerted, failed, timeout, skipped), `sentinelflow_alerts_total{action}` (dispatched, suppressed), `sentinelflow_check_duration_seconds`, `sentinelflow_ingest_duration_seconds`, `sentinelflow_dispatch_duration_seconds`, `sentinelflow_last_success_timestamp`.
 
-## 💡 Business Impact
+## Development
 
-Even as an independent engine, SentinelFlow demonstrates production patterns that directly translate to organizational value:
+```bash
+make check        # ruff, mypy --strict, pytest
+make coverage
+```
 
-- **Proactive failure detection** — catches metric degradation before users report incidents
-- **Reduced alert fatigue** — deduplication and cooldown windows cut noise by suppressing repeat notifications
-- **Cascading failure prevention** — circuit breakers isolate unhealthy checks automatically
-- **Full pipeline visibility** — Prometheus metrics + OTLP traces enable data-driven SRE decisions
-- **Lightweight deployment** — single binary, no infrastructure dependencies beyond Python
+63 tests, no network access: unit tests for evaluators, the alert policy, the executor's concurrency limit and timeouts, the circuit breaker and config validation; integration tests for the HTTP ingestor and Slack handler with mocked sessions, and one that runs the shipped `config.yaml` against a local HTTP server. Line coverage is 69%; `src/main.py` and the admin server are exercised only by the Docker stack. CI runs the checks on Python 3.11, 3.12 and 3.13 and builds the image.
 
-Suitable as a foundation for internal monitoring platforms, on-call alerting, and SLA compliance tracking.
+## Design notes
 
----
+- **Config is the contract.** Ingestors, evaluators and handlers are looked up by `type` in a small registry, and the YAML schema is a pydantic discriminated union, so a typo fails at start-up rather than at 3 a.m.
+- **One dedupe window instead of cooldown plus dedupe.** Two overlapping timers were hard to reason about and only one was ever applied.
+- **Alerts are immutable.** `AlertEvent` is a frozen model; the policy returns a copy when it adds the suppressed count. An earlier version edited the event in place and crashed the first time a suppressed alert came back.
+- **The log handler is a real handler,** not a test double: it lets the demo and CI run without credentials, and its output is structured JSON that a log pipeline can route.
 
-## 🏁 Project Maturity
+## Limitations
 
-| Dimension | Status |
-|-----------|--------|
-| Type Safety | `mypy --strict` — zero errors, zero `type: ignore` |
-| Test Suite | 42 deterministic tests (unit + integration) |
-| Dependency Health | `pip check` clean, no broken requirements |
-| Docker | Production Dockerfile + Compose stack |
-| CI Ready | `make test && make type-check` single-command validation |
-| Architecture | Clean Architecture with strict layer boundaries |
+- State is in memory. Restarting the engine resets dedupe windows and circuit breakers, so the first breach after a restart always alerts.
+- `freshness` compares against the time of the fetch, not a timestamp from the source, so it cannot yet catch a source that keeps serving old data.
+- One ingestor (HTTP + JSON) and two handlers (log, Slack). The Slack handler has its own circuit breaker class, separate from the one the executor uses.
+- Latency histograms use the Prometheus default buckets; sub-25 ms checks all land in the same bucket, so p95 is coarse.
+- The metrics and admin endpoints have no authentication; keep them on a private network.
+
+## Next steps
+
+- Read the event time from the payload (`timestamp_path`) so freshness checks mean something.
+- Merge the two circuit breaker implementations after adding failure and recovery tests for the Slack path.
+- A rolling z-score evaluator for metrics without a fixed threshold.
+- Persist dedupe state (SQLite or Redis) for multi-instance runs.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
