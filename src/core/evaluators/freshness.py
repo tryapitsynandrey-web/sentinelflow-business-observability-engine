@@ -7,7 +7,7 @@ from src.models.entities import MetricPayload, AlertEvent
 class FreshnessEvaluator(BaseEvaluator[Dict[str, Any]]):
     """
     Evaluates whether a metric's timestamp is too old.
-    Ensures naive timestamps are treated as UTC if naive.
+    MetricPayload guarantees the timestamp is timezone-aware.
     """
 
     def evaluate(self, payload: MetricPayload, config: Dict[str, Any]) -> Optional[AlertEvent]:
@@ -19,12 +19,7 @@ class FreshnessEvaluator(BaseEvaluator[Dict[str, Any]]):
             
         now = datetime.now(timezone.utc)
         
-        # Make timestamp aware if it's naive (assume UTC)
-        payload_tz = payload.timestamp
-        if payload_tz.tzinfo is None:
-            payload_tz = payload_tz.replace(tzinfo=timezone.utc)
-            
-        age_seconds = (now - payload_tz).total_seconds()
+        age_seconds = (now - payload.timestamp).total_seconds()
 
         if age_seconds > max_age_seconds:
             return AlertEvent(

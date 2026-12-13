@@ -1,6 +1,8 @@
 import pytest
 from datetime import datetime, timezone, timedelta
 from src.core.evaluators.freshness import FreshnessEvaluator
+from pydantic import ValidationError
+
 from src.models.entities import MetricPayload
 
 @pytest.fixture
@@ -25,14 +27,7 @@ def test_freshness_stale_breach(evaluator):
     assert event.severity == "critical"
     assert "is stale" in event.message
 
-def test_freshness_naive_timestamp_policy(evaluator):
-    # Policy: Naive timestamps are treated as UTC
-    now_naive = datetime.utcnow() # Naive
-    ten_mins_ago_naive = now_naive - timedelta(seconds=600)
-    
-    payload = MetricPayload(metric_id="test", timestamp=ten_mins_ago_naive, value=1)
-    config = {"max_age_seconds": 60}
-    
-    event = evaluator.evaluate(payload, config)
-    assert event is not None
-    assert "is stale" in event.message
+def test_naive_timestamp_is_rejected_before_evaluation():
+    naive = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=600)
+    with pytest.raises(ValidationError, match="timezone-aware"):
+        MetricPayload(metric_id="test", timestamp=naive, value=1)

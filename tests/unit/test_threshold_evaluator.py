@@ -11,7 +11,8 @@ def create_payload(value: float | None) -> MetricPayload:
     return MetricPayload(
         metric_id="test_metric",
         timestamp=datetime.now(timezone.utc),
-        value=value
+        value=value,
+        raw_data={"source": "test"},
     )
 
 def test_threshold_less_than_breach(evaluator):
@@ -45,7 +46,7 @@ def test_threshold_between_breach(evaluator):
     assert event is not None
 
 def test_threshold_missing_value_policy(evaluator):
-    # Policy: Missing numeric values evaluating against a threshold MUST alert
+    # A JSON payload without a number at json_path must alert, not pass silently.
     payload = create_payload(value=None)
     config = {"operator": "<", "value": 100}
     
