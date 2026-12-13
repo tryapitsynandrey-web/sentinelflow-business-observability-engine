@@ -437,7 +437,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "Alerts sent vs suppressed",
-      "description": "Alerts per minute after deduplication.",
+      "description": "Alerts per minute: sent, held back as duplicates, or failed to deliver.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -510,6 +510,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#0072B2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "failed"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#CC79A7"
                 }
               }
             ]
