@@ -18,9 +18,10 @@ class Scheduler:
         self._executor = executor
         self._running = False
 
-    async def run_once(self, config: AppConfig) -> None:
+    async def run_once(self, config: AppConfig) -> int:
+        """Run the batch once; return the number of checks that did not complete."""
         logger.info("Scheduler running in ONE-SHOT mode.")
-        await self._executor.execute_batch(config)
+        return await self._executor.execute_batch(config)
 
     async def run_daemon(self, config: AppConfig) -> None:
 

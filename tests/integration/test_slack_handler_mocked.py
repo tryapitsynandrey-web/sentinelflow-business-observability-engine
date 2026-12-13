@@ -128,3 +128,14 @@ async def test_slack_http_error_does_not_leak_webhook_url(
     assert exc_info.value.retryable is False
     assert mock_session.post.call_count == 1
     assert exc_info.value.__cause__ is None
+
+
+@pytest.mark.asyncio
+async def test_open_slack_breaker_reports_failure_instead_of_success(
+    handler_config: dict[str, Any], mock_alert: AlertEvent
+) -> None:
+    handler = SlackHandler()
+    handler._breaker.allow_request = AsyncMock(return_value=False)  # type: ignore[method-assign]
+
+    with pytest.raises(DispatchError, match="circuit breaker is open"):
+        await handler.dispatch(mock_alert, handler_config)

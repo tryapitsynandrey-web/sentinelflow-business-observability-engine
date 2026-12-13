@@ -83,8 +83,7 @@ class SlackHandler(BaseHandler[dict[str, Any]]):
         Circuit breaker protected.
         """
         if not await self._breaker.allow_request():
-            logger.warning("Circuit breaker OPEN. Skipping Slack dispatch.")
-            return
+            raise DispatchError("Slack circuit breaker is open; alert not sent.", retryable=False)
 
         webhook_env_key = config.get("webhook_url_env_key")
         if not webhook_env_key:

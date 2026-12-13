@@ -113,26 +113,35 @@ async def async_main() -> int:
         except NotImplementedError:
             pass  # add_signal_handler is not available on Windows
 
+    exit_code = 0
     try:
         await executor.startup(config)
         readiness.set_ready()
 
         if scheduler_mode == "run_once":
-            await scheduler.run_once(config)
+            failed = await scheduler.run_once(config)
+            if failed:
+                # Non-zero exit so cron or CI notices that checks did not run cleanly.
+                logger.error("Checks did not complete.", extra={"failed": failed})
+                exit_code = 1
 
         elif scheduler_mode == "daemon":
             daemon_task = asyncio.create_task(scheduler.run_daemon(config))
-
-            await shutdown_event.wait()
-
-            logger.info("Cancelling daemon scheduler...")
-            daemon_task.cancel()
+            stop_task = asyncio.create_task(shutdown_event.wait())
+            await asyncio.wait({daemon_task, stop_task}, return_when=asyncio.FIRST_COMPLETED)
             readiness.set_not_ready("Shutting down")
 
-            try:
-                await daemon_task
-            except asyncio.CancelledError:
-                logger.info("Daemon task cancelled successfully.")
+            if daemon_task.done():
+                # The scheduler loop only ends on cancellation; anything else is a crash.
+                stop_task.cancel()
+                daemon_task.result()
+            else:
+                logger.info("Cancelling daemon scheduler...")
+                daemon_task.cancel()
+                try:
+                    await daemon_task
+                except asyncio.CancelledError:
+                    logger.info("Daemon task cancelled successfully.")
 
         else:
             logger.error(
@@ -155,7 +164,7 @@ async def async_main() -> int:
             logger.exception("Error executing graceful shutdown routines.")
 
     logger.info("Application shutdown complete.")
-    return 0
+    return exit_code
 
 
 def main() -> NoReturn:

@@ -103,7 +103,8 @@ class Executor:
         """Called by the daemon scheduler after each batch; drops dedupe state for alerts not seen for a day."""
         self._policy.purge_old_state()
 
-    async def _execute_single_check(self, check_config: dict[str, Any], scheduler_mode: str) -> None:
+    async def _execute_single_check(self, check_config: dict[str, Any], scheduler_mode: str) -> bool:
+        """Return False if the check timed out or was skipped; ingestion and evaluation errors propagate."""
         metric_id = check_config.get("metric_id")
         if not isinstance(metric_id, str) or not metric_id:
             metric_id = "unknown"
@@ -207,8 +208,13 @@ class Executor:
                             dispatch_tasks.append(run_dispatch(handler, alert_event, handler_cfg, handler_type))
 
                         results = await asyncio.gather(*dispatch_tasks, return_exceptions=True)
+                        if results and all(isinstance(res, Exception) for res in results):
+                            self._policy.forget(raw_event)
                         for res in results:
                             if isinstance(res, Exception):
+                                self.metrics.inc_alert(
+                                    metric_id, alert_event.evaluator_type, alert_event.severity, "failed"
+                                )
                                 err_code = getattr(res, "error_code", "UNKNOWN_ERROR")
                                 context_logger.error(
                                     "Handler dispatch failed.",
@@ -264,6 +270,7 @@ class Executor:
             )
             await self.history.add_result(metric_id, False, 0.0)
             self.metrics.inc_check(metric_id, "skipped")
+            return False
         except TimeoutError:
             duration_outer = time.perf_counter() - start_outer
             get_logger(f"{__name__}.{metric_id}").error(
@@ -273,8 +280,11 @@ class Executor:
             await self.history.add_result(metric_id, False, duration_outer * 1000)
             self.metrics.inc_check(metric_id, "timeout")
             self.metrics.observe_check_duration(metric_id, duration_outer)
+            return False
+        return True
 
-    async def execute_batch(self, config: AppConfig) -> None:
+    async def execute_batch(self, config: AppConfig) -> int:
+        """Run every check once and return how many failed, timed out or were skipped."""
 
         cfg_dict = config.model_dump(by_alias=True)
         checks: Any = cfg_dict.get("checks", [])
@@ -287,9 +297,9 @@ class Executor:
 
         scheduler_mode = str(global_cfg.get("scheduler_mode", "run_once"))
 
-        async def _bounded_execute(check_cfg: dict[str, Any]) -> None:
+        async def _bounded_execute(check_cfg: dict[str, Any]) -> bool:
             async with self._semaphore:
-                await self._execute_single_check(check_cfg, scheduler_mode)
+                return await self._execute_single_check(check_cfg, scheduler_mode)
 
         tasks = [_bounded_execute(chk) for chk in checks]
 
@@ -300,14 +310,16 @@ class Executor:
             results = await asyncio.gather(*tasks, return_exceptions=True)
             for res in results:
                 if isinstance(res, Exception):
-                    logger.error("A check in the batch failed critically.", exc_info=res)
+                    logger.error("A check in the batch failed.", exc_info=res)
 
         except asyncio.CancelledError:
             logger.warning("Batch execution cancelled.")
             raise
 
         duration = (time.perf_counter() - start_batch) * 1000
+        failed = sum(1 for res in results if res is not True)
         logger.info(
             "Batch execution completed.",
-            extra={"duration_ms": duration, "tasks": len(tasks)},
+            extra={"duration_ms": duration, "tasks": len(tasks), "failed": failed},
         )
+        return failed

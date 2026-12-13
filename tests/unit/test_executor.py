@@ -239,3 +239,57 @@ async def test_repeated_timeouts_open_the_circuit_and_later_runs_are_skipped(
     assert _status_count("breaker_timeout_test", "skipped") == 1
     assert _status_count("breaker_timeout_test", "cancelled") == 0
     assert [r["success"] for r in await executor.history.get_recent("breaker_timeout_test")] == [False] * 3
+
+
+@pytest.mark.asyncio
+async def test_undelivered_alert_is_sent_again_on_the_next_breach(
+    base_components: tuple[Executor, AlertPolicy, Metrics, ResilienceManager],
+) -> None:
+    executor, _, _, _ = base_components
+    evaluator = Registry.get_evaluator("dummy_eval")
+    handler = Registry.get_handler("dummy_webhook")
+    assert isinstance(evaluator, DummyEvaluator) and isinstance(handler, DummyHandler)
+    handler.dispatched_alerts.clear()
+    check_config: dict[str, Any] = {
+        "metric_id": "redeliver_test",
+        "ingestor": {"type": "dummy_api"},
+        "evaluators": [{"type": "dummy_eval"}],
+        "alert_policy": {"dedupe_window_seconds": 3600},
+        "handlers": [{"type": "dummy_webhook"}],
+    }
+
+    evaluator.should_breach = True
+    try:
+        handler.should_fail = True
+        await executor._execute_single_check(check_config, "daemon")
+        handler.should_fail = False
+        await executor._execute_single_check(check_config, "daemon")
+        await executor._execute_single_check(check_config, "daemon")
+    finally:
+        evaluator.should_breach = False
+        handler.should_fail = False
+
+    # Run 1 failed to deliver, run 2 delivers, run 3 is a duplicate.
+    assert len(handler.dispatched_alerts) == 1
+    assert _status_count("redeliver_test", "passed") == 0
+
+
+@pytest.mark.asyncio
+async def test_batch_returns_the_number_of_checks_that_did_not_complete() -> None:
+    executor = Executor(concurrency_limit=4, policy=AlertPolicy(), metrics=Metrics(), resilience=ResilienceManager())
+    ingestor = Registry.get_ingestor("dummy_api")
+    assert isinstance(ingestor, DummyIngestor)
+    ok = {
+        "ingestor": {"type": "dummy_api"},
+        "evaluators": [{"type": "dummy_eval"}],
+        "handlers": [{"type": "dummy_webhook"}],
+    }
+
+    assert await executor.execute_batch(_BatchConfig([{**ok, "metric_id": "batch_ok"}])) == 0  # type: ignore[arg-type]
+
+    ingestor.should_fail = True
+    try:
+        failed = await executor.execute_batch(_BatchConfig([{**ok, "metric_id": "batch_fail"}]))  # type: ignore[arg-type]
+    finally:
+        ingestor.should_fail = False
+    assert failed == 1

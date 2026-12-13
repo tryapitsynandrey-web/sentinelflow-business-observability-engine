@@ -38,6 +38,10 @@ class AlertPolicy:
             )
         return event
 
+    def forget(self, event: AlertEvent) -> None:
+        """Undo admit() for an alert no handler could deliver, so the next breach is sent again."""
+        self._last_dispatched.pop(self._fingerprint(event), None)
+
     def purge_old_state(self, max_age_seconds: int = 86400) -> None:
         now = datetime.now(UTC)
         for fingerprint, seen in list(self._last_seen.items()):
