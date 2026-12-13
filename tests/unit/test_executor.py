@@ -1,6 +1,7 @@
 """Tests for Executor using raw dict configs to bypass AppConfig validation."""
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -186,3 +187,18 @@ async def test_repeated_breach_is_dispatched_once_inside_dedupe_window(
     assert len(handler.dispatched_alerts) == 1
     recent = await executor.history.get_recent("dedupe_test")
     assert [r["success"] for r in recent] == [True, True, True]
+
+
+@pytest.mark.asyncio
+async def test_maintenance_drops_dedupe_state_older_than_a_day(
+    base_components: tuple[Executor, AlertPolicy, Metrics, ResilienceManager],
+) -> None:
+    executor, policy, _, _ = base_components
+    policy._last_seen["old:test:high"] = datetime.now(UTC) - timedelta(days=2)
+    policy._last_dispatched["old:test:high"] = datetime.now(UTC) - timedelta(days=2)
+    policy._last_seen["fresh:test:high"] = datetime.now(UTC)
+
+    await executor.maintenance()
+
+    assert list(policy._last_seen) == ["fresh:test:high"]
+    assert "old:test:high" not in policy._last_dispatched

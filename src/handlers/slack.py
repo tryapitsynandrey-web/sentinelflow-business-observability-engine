@@ -17,9 +17,7 @@ logger = get_logger(__name__)
 
 
 class SlackHandler(BaseHandler[dict[str, Any]]):
-    """
-    Production-grade Slack webhook dispatcher.
-    """
+    """Posts alerts to a Slack Incoming Webhook, with retries and its own circuit breaker."""
 
     def __init__(self) -> None:
         self._session: aiohttp.ClientSession | None = None

@@ -5,9 +5,7 @@ from typing import Any
 
 
 class StructuredJSONFormatter(logging.Formatter):
-    """
-    Production-grade JSON structured formatter.
-    """
+    """One JSON object per log line; `extra` fields become top-level keys."""
 
     RESERVED_ATTRS = {
         "name",

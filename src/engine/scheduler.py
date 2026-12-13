@@ -10,11 +10,8 @@ logger = get_logger(__name__)
 
 class Scheduler:
     """
-    Production-grade scheduler supporting:
-    - run-once mode
-    - daemon mode with fixed-interval scheduling
-    - graceful shutdown
-    - drift control
+    Runs the batch once, or on a fixed interval measured from the previous start
+    so slow batches do not push the schedule back.
     """
 
     def __init__(self, executor: Executor):
@@ -40,7 +37,6 @@ class Scheduler:
 
                 await self._executor.execute_batch(config)
 
-                # Maintenance hook (better encapsulation)
                 if hasattr(self._executor, "maintenance"):
                     await self._executor.maintenance()
 

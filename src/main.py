@@ -67,7 +67,6 @@ async def async_main() -> int:
     from runtime.readiness import Readiness
     from runtime.resilience import ResilienceManager
 
-    # Strict typed access
     global_cfg = config.global_config
     concurrency_limit: int = global_cfg.concurrency_limit
     scheduler_mode: str = global_cfg.scheduler_mode
@@ -108,8 +107,7 @@ async def async_main() -> int:
         try:
             loop.add_signal_handler(sig, _handle_signal)
         except NotImplementedError:
-            # Windows fallback
-            pass
+            pass  # add_signal_handler is not available on Windows
 
     try:
         await executor.startup(config)

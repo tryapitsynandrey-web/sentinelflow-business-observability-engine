@@ -18,8 +18,8 @@ logger = get_logger(__name__)
 
 class Executor:
     """
-    Production-grade bounded concurrent executor with OpenTelemetry spans
-    and Circuit Break integrations.
+    Runs checks with a global concurrency limit, a per-check timeout and circuit
+    breaker, and records spans, metrics and an in-memory history for each run.
     """
 
     def __init__(
@@ -98,6 +98,10 @@ class Executor:
                                     await handler.shutdown()
                             except Exception as e:
                                 logger.error(f"Failed to shutdown handler {h_type}", extra={"error": str(e)})
+
+    async def maintenance(self) -> None:
+        """Called by the daemon scheduler after each batch; drops dedupe state for alerts not seen for a day."""
+        self._policy.purge_old_state()
 
     async def _execute_single_check(self, check_config: dict[str, Any], scheduler_mode: str) -> None:
         metric_id = check_config.get("metric_id")

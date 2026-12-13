@@ -93,7 +93,7 @@ make check        # ruff, mypy --strict, pytest
 make coverage
 ```
 
-64 tests, no network access: unit tests for evaluators, the alert policy, the executor's concurrency limit and timeouts, the circuit breaker and config validation; integration tests for the HTTP ingestor and Slack handler with mocked sessions, and one that runs the shipped `config.yaml` against a local HTTP server. Line coverage is 69%; `src/main.py` and the admin server are exercised only by the Docker stack. CI runs the checks on Python 3.11, 3.12 and 3.13 and builds the image.
+65 tests, no network access: unit tests for evaluators, the alert policy, the executor's concurrency limit and timeouts, the circuit breaker and config validation; integration tests for the HTTP ingestor and Slack handler with mocked sessions, and one that runs the shipped `config.yaml` against a local HTTP server. Line coverage is 69%; `src/main.py` and the admin server are exercised only by the Docker stack. CI runs the checks on Python 3.11, 3.12 and 3.13 and builds the image.
 
 ## Design notes
 

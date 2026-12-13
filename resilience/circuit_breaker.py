@@ -37,7 +37,7 @@ class CircuitBreaker:
                         return True
                 return False
 
-            # HALF_OPEN state allows 1 request conceptually, but here we'll just allow it until failure or success
+            # HALF_OPEN lets requests through until the next success or failure decides the state.
             if self.state == CircuitState.HALF_OPEN:
                 return True
 
