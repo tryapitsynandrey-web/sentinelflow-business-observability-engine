@@ -40,7 +40,7 @@ class ObservabilityConfig(StrictBaseModel):
     metrics_enabled: bool = True
     tracing_enabled: bool = True
     service_name: str = "sentinelflow"
-    otlp_endpoint: str = "http://localhost:4317"
+    otlp_endpoint: str = "http://localhost:4318"
     metrics_port: int = Field(default=9108, gt=0, lt=65536)
     admin_port: int = Field(default=9109, gt=0, lt=65536)
 
