@@ -8,7 +8,7 @@ It is a personal project built to practise the reliability side of analytics wor
 
 ![Grafana dashboard of the demo stack: checks run, failure share, alerts sent and suppressed, outcomes per minute, p95 latency, time since last success](docs/images/dashboard.png)
 
-*The demo stack after a few minutes: one healthy check, one breaching check whose repeat alerts are suppressed for five minutes at a time.*
+*The demo stack over half an hour: one healthy check, one breaching check whose repeat alerts are suppressed for five minutes at a time, and a two-minute outage of the source around 11:24 (failed runs, then skipped runs once the circuit opened; the latency spike is the retries). The tiles count since the last engine restart.*
 
 ## How a check runs
 
