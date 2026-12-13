@@ -34,7 +34,6 @@ class SlackHandler(BaseHandler[Dict[str, Any]]):
             )
         return self._session
 
-    # 👇 override теперь совпадает по типу
     def shutdown(self) -> Awaitable[None]:
         async def _close() -> None:
             if self._session and not self._session.closed:

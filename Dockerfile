@@ -7,8 +7,6 @@ COPY src/ src/
 COPY observability/ observability/
 COPY runtime/ runtime/
 COPY resilience/ resilience/
-COPY persistence/ persistence/
-COPY analytics/ analytics/
 COPY config.yaml .
 
 RUN pip install --no-cache-dir .

@@ -14,7 +14,6 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.20.0",
     "opentelemetry-instrumentation-aiohttp-client>=0.40b0",
     "prometheus-client>=0.19.0",
-    "aiosqlite>=0.19.0",
 ]
 
 [project.optional-dependencies]
@@ -23,10 +22,6 @@ dev = [
     "pytest-asyncio>=0.21.0",
     "mypy>=1.8.0",
     "types-PyYAML>=6.0.12",
-]
-api = [
-    "fastapi>=0.104.0",
-    "uvicorn>=0.24.0",
 ]
 
 [tool.pytest.ini_options]
