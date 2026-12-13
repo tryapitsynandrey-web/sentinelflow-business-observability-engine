@@ -9,6 +9,7 @@ from src.utils.exceptions import ConfigError
 from src.core.evaluators.thresholds import ThresholdEvaluator
 from src.core.evaluators.freshness import FreshnessEvaluator
 from src.data.ingestors.http_api import HttpApiIngestor
+from src.handlers.log import LogHandler
 from src.handlers.slack import SlackHandler
 
 
@@ -30,6 +31,7 @@ class Registry:
 
     _HANDLERS: Dict[str, Type[BaseHandler[Any]]] = {
         "slack_webhook": SlackHandler,
+        "log": LogHandler,
     }
 
     # Make mappings immutable externally

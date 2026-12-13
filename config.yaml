@@ -1,3 +1,5 @@
+# Local demo. Serve the sample source first:
+#   python -m http.server 8000 --directory infra/demo
 global:
   concurrency_limit: 10
   default_timeout_seconds: 15.0
@@ -5,32 +7,46 @@ global:
   interval_seconds: 60
   observability:
     metrics_enabled: true
-    tracing_enabled: true
+    tracing_enabled: false
     service_name: "sentinelflow"
-    otlp_endpoint: "http://localhost:4317"
+    otlp_endpoint: "http://localhost:4318"
     metrics_port: 9108
     admin_port: 9109
 
 checks:
-  - metric_id: "httpbin_json_test"
+  - metric_id: "orders_last_hour"
     ingestor:
       type: "http_api"
-      url: "https://httpbin.org/json"
-      method: "GET"
-      json_path: ""
+      url: "http://localhost:8000/metrics.json"
+      json_path: "orders_last_hour"
     evaluators:
       - type: "threshold"
         operator: "<"
-        value: 1
+        value: 20
+        severity: "medium"
     alert_policy:
       dedupe_window_seconds: 3600
-      severity: "high"
     handlers:
-      - type: "slack_webhook"
-        webhook_url_env_key: "SLACK_WEBHOOK_URL"
+      - type: "log"
     resilience:
       timeout_seconds: 10.0
-      max_inflight: 5
+
+  - metric_id: "payment_error_rate"
+    ingestor:
+      type: "http_api"
+      url: "http://localhost:8000/metrics.json"
+      json_path: "payment_error_rate"
+    evaluators:
+      - type: "threshold"
+        operator: ">"
+        value: 0.02
+        severity: "high"
+    alert_policy:
+      dedupe_window_seconds: 300
+    handlers:
+      - type: "log"
+    resilience:
+      timeout_seconds: 10.0
       circuit_breaker:
         enabled: true
         failure_threshold: 5

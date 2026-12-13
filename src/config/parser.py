@@ -117,8 +117,12 @@ IngestorConfig = Annotated[
     Field(discriminator="type"),
 ]
 
+class LogHandlerConfig(StrictBaseModel):
+    type: Literal["log"]
+
+
 HandlerConfig = Annotated[
-    SlackHandlerConfig,
+    Union[SlackHandlerConfig, LogHandlerConfig],
     Field(discriminator="type"),
 ]
 
